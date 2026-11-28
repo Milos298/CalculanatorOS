@@ -15,6 +15,7 @@ CLI_PATH = os.path.join(BASE_DIR, "CalculanatorOS.py")
 SETTINGS_PATH = os.path.join(BASE_DIR, "CalculanatorOS_settings.json")
 NOTES_PATH = os.path.join(BASE_DIR, "CalculanatorOS_Files", "notes.txt")
 PALETTES = {
+    "cyberpunk": {"top": "#070712", "bottom": "#20103a", "accent": "#00e5ff", "panel": "#111326"},
     "green": {"top": "#071713", "bottom": "#102b25", "accent": "#52e0a1", "panel": "#10241f"},
     "amber": {"top": "#191208", "bottom": "#392714", "accent": "#ffc36b", "panel": "#2b2115"},
     "plain": {"top": "#101622", "bottom": "#243044", "accent": "#dce7f5", "panel": "#1a2535"},
@@ -56,9 +57,9 @@ class Desktop:
     def __init__(self, root):
         self.root = root
         self.settings = load_settings()
-        self.theme = self.settings.get("theme", "green")
+        self.theme = self.settings.get("theme", "cyberpunk")
         if self.theme not in PALETTES:
-            self.theme = "green"
+            self.theme = "cyberpunk"
         self.palette = PALETTES[self.theme]
         self.fullscreen = True
         self.background_photo = None

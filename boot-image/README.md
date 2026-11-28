@@ -38,6 +38,15 @@ matches the target distribution. GitHub Actions builds inside a Debian Trixie
 container. The first build downloads Debian packages and needs an internet
 connection and several gigabytes of free disk space.
 
+The PC ISO contains NetworkManager (`nmcli`), BlueZ, Bleak, and common Intel,
+Realtek, Broadcom, and Atheros Wi-Fi firmware. A few adapters may need extra
+firmware. Type `WIFI HELP` for commands and `WIFI CHECK` for adapter diagnostics.
+
+In VirtualBox, NAT and bridged networking give the guest network access but the
+guest sees its virtual adapter as a wired interface. `WIFI SCAN` needs a USB
+Wi-Fi adapter attached directly to the guest; the default virtual network
+adapter cannot list nearby wireless networks.
+
 ## Boot it in VirtualBox
 
 Create a Linux/Debian (64-bit) VM, attach the ISO as its optical disk, and

@@ -24,8 +24,8 @@ import urllib.parse
 import urllib.error
 import webbrowser
 
-VERSION = "0.7.0 BETA"
-BUILD = "2026.11.26"
+VERSION = "0.7.1 BETA"
+BUILD = "2026.11.28"
 UPDATE_SOURCE_DEFAULT = "https://github.com/Milos298/CalculanatorOS/releases/latest/download/calculanatoros-update.json"
 LED_STATE = False
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -37,7 +37,7 @@ DOWNLOAD_DIR = os.path.join(FILES_DIR, "Downloads")
 PBKDF2_ITERATIONS = 600000
 LEGACY_PBKDF2_ITERATIONS = 120000
 SETTINGS = {
-    "username": "", "theme": "green", "startup": "desktop",
+    "username": "", "theme": "cyberpunk", "startup": "desktop",
     "update_source": UPDATE_SOURCE_DEFAULT, "wallpaper": "",
 }
 CURRENT_USER = ""
@@ -115,6 +115,26 @@ def reset_console_colors():
     if COLOR_ENABLED:
         sys.stdout.write("\033[0m")
         sys.stdout.flush()
+
+
+def cyberpunk_banner():
+    """Draw a compact neon boot banner that also fits a narrow terminal."""
+    width = max(36, min(shutil.get_terminal_size((80, 24)).columns, 88))
+    border = "+" + "=" * (width - 2) + "+"
+    cyan = "\033[96m" if COLOR_ENABLED else ""
+    magenta = "\033[95m" if COLOR_ENABLED else ""
+    reset = "\033[0m" if COLOR_ENABLED else ""
+    print(cyan + border + reset)
+    print(cyan + "|" + reset + " CALCULANATOROS :: CYBERPUNK ".center(width - 2) + cyan + "|" + reset)
+    print(magenta + "|" + reset + " PC ISO / DESKTOP / PICO 2 W ".center(width - 2) + magenta + "|" + reset)
+    print(cyan + border + reset)
+    print(magenta + "[ NEON TERMINAL ]" + reset, "| VERSION =", VERSION, "| BUILD =", BUILD)
+
+
+def shell_prompt():
+    if COLOR_ENABLED:
+        return "\033[96mcalc>\033[0m" + ansi_color_sequence(CURRENT_COLOR) + " "
+    return "calc> "
 
 
 def password_hash(password, salt, iterations=PBKDF2_ITERATIONS):
@@ -370,7 +390,7 @@ def load_settings():
         if isinstance(stored, dict):
             if isinstance(stored.get("username"), str):
                 settings["username"] = stored["username"][:32]
-            if stored.get("theme") in ("green", "amber", "plain", "ocean", "violet"):
+            if stored.get("theme") in ("cyberpunk", "green", "amber", "plain", "ocean", "violet"):
                 settings["theme"] = stored["theme"]
             if stored.get("startup") in ("shell", "menu", "desktop"):
                 settings["startup"] = stored["startup"]
@@ -416,7 +436,7 @@ def settings_command(argument=""):
         print("Startup:", SETTINGS["startup"])
         print("Update source:", SETTINGS.get("update_source") or "(not configured)")
         print("Wallpaper:", SETTINGS.get("wallpaper") or "CalculanatorOS default")
-        print("Usage: SETTINGS THEME <green|amber|plain|ocean|violet>")
+        print("Usage: SETTINGS THEME <cyberpunk|green|amber|plain|ocean|violet>")
         print("       SETTINGS STARTUP <shell|menu|desktop> | SETTINGS WALLPAPER <path|DEFAULT>")
         return
     if len(parts) != 2:
@@ -424,7 +444,7 @@ def settings_command(argument=""):
         return
     key, value = parts[0].lower(), parts[1].strip()
     normalized = value.lower()
-    if key == "theme" and normalized in ("green", "amber", "plain", "ocean", "violet"):
+    if key == "theme" and normalized in ("cyberpunk", "green", "amber", "plain", "ocean", "violet"):
         SETTINGS["theme"] = normalized
     elif key == "startup" and normalized in ("shell", "menu", "desktop"):
         SETTINGS["startup"] = normalized
@@ -597,6 +617,7 @@ def terminal_window():
     columns = max(40, min(170, (width - 48) // 9))
     rows = max(12, min(55, (height - 110) // 18))
     terminal_colors = {
+        "cyberpunk": "#00e5ff",
         "green": "#52e0a1", "amber": "#ffc36b", "plain": "#dce7f5",
         "ocean": "#6ad5ff", "violet": "#c7a0ff",
     }
@@ -1629,70 +1650,208 @@ def instruments():
             print("Choose 0, 1, 2, 3, 4, or 5.")
 
 
+def _nmcli_output(arguments, timeout=15):
+    try:
+        return subprocess.run(arguments, check=False, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        print("NetworkManager could not be reached:", error)
+        return None
+
+
+def _nmcli_wifi_devices():
+    result = _nmcli_output(["nmcli", "--terse", "--fields", "DEVICE,TYPE,STATE,CONNECTION",
+                            "device", "status"])
+    if result is None or result.returncode:
+        if result is not None:
+            print((result.stderr or result.stdout or "NetworkManager returned an error.").strip())
+        return None
+    devices = []
+    for line in (result.stdout or "").splitlines():
+        fields = line.split(":", 3)
+        if len(fields) >= 3 and fields[1] in ("wifi", "802-11-wireless"):
+            devices.append(fields)
+    return devices
+
+
+def _wifi_device_ready(devices):
+    return any(len(fields) >= 3 and fields[2].lower() not in ("unavailable", "unmanaged")
+               for fields in devices)
+
+
+def wifi_check():
+    """Explain whether the current PC can see a Wi-Fi adapter and its service."""
+    print("=== WI-FI DIAGNOSTICS ===")
+    if os.name == "nt":
+        if not shutil.which("netsh"):
+            print("Windows netsh is unavailable.")
+            return
+        for label, arguments in (
+            ("Wi-Fi interfaces", ["netsh", "wlan", "show", "interfaces"]),
+            ("Wi-Fi drivers", ["netsh", "wlan", "show", "drivers"]),
+        ):
+            print("--", label, "--")
+            try:
+                result = subprocess.run(arguments, check=False, capture_output=True,
+                                        text=True, encoding="utf-8", errors="replace", timeout=20)
+                print((result.stdout or result.stderr or "No details returned.").strip())
+                if result.returncode:
+                    print("Exit code:", result.returncode)
+            except (OSError, subprocess.TimeoutExpired) as error:
+                print("Could not inspect Wi-Fi:", error)
+        print("If this is a VirtualBox guest, its default network card appears as Ethernet, not Wi-Fi.")
+        return
+    if not sys.platform.startswith("linux"):
+        print("Use the operating system's Wi-Fi settings on this platform.")
+        return
+    if not shutil.which("nmcli"):
+        print("NetworkManager's nmcli is missing. Install it with CALC SUDO APT INSTALL network-manager.")
+        return
+    general = _nmcli_output(["nmcli", "general", "status"])
+    if general is None or general.returncode:
+        print("NetworkManager is not responding. Check that its service is running.")
+        if general is not None:
+            print((general.stderr or general.stdout or "").strip())
+        return
+    print("NetworkManager:", (general.stdout or "").strip() or "running")
+    radio = _nmcli_output(["nmcli", "radio", "wifi"])
+    if radio is not None:
+        print("Wi-Fi radio:", (radio.stdout or radio.stderr or "unknown").strip())
+    devices = _nmcli_wifi_devices()
+    if devices is None:
+        return
+    if not devices:
+        print("Linux cannot see a Wi-Fi adapter. A virtual Ethernet adapter cannot scan Wi-Fi networks.")
+        print("In VirtualBox, connect a USB Wi-Fi adapter to the guest. On a physical PC, check the adapter and its firmware.")
+        return
+    print("Wi-Fi devices:")
+    for fields in devices:
+        print("  {} — {} — {}".format(fields[0], fields[2], fields[3] if len(fields) > 3 else ""))
+    if not _wifi_device_ready(devices):
+        print("The adapter is visible but unavailable to NetworkManager. Check its firmware, hardware switch, and NetworkManager permissions.")
+    if radio is not None and "disabled" in (radio.stdout or "").lower():
+        print("The software radio is off. Type WIFI ON to enable it, or check the hardware switch.")
+
+
 def wifi_command(command):
-    """Use the native Windows or Debian Wi-Fi tools; Pico has separate firmware."""
+    """Use the native Windows or Linux Wi-Fi manager; Pico has separate firmware."""
     original = re.sub(r"\s+", " ", command.strip())
     upper = original.upper()
+    connect_match = re.match(r"^WIFI\s+CONNECT(?:\s+(.*))?$", original, re.IGNORECASE)
+    ssid = (connect_match.group(1) or "").strip() if connect_match else ""
+    if upper in ("WIFI HELP", "WIFI ?"):
+        print("WIFI [STATUS] | WIFI CHECK | WIFI PROFILES | WIFI SCAN | WIFI CONNECT [SSID] | WIFI DISCONNECT")
+        print("Linux also supports WIFI ON and WIFI OFF. In VirtualBox, Wi-Fi scanning needs a USB Wi-Fi adapter passed through to the guest.")
+        return
+    if upper == "WIFI CHECK":
+        wifi_check()
+        return
     if os.name == "nt":
-        if upper in ("WIFI", "WIFI PROFILES"):
-            args = ["netsh", "wlan", "show", "profiles"]
-        elif upper in ("WIFI STATUS", "NETINFO WIFI"):
+        if upper in ("WIFI", "WIFI STATUS", "NETINFO WIFI"):
             args = ["netsh", "wlan", "show", "interfaces"]
+        elif upper == "WIFI PROFILES":
+            args = ["netsh", "wlan", "show", "profiles"]
         elif upper in ("SCAN", "WIFI SCAN"):
-            args = ["netsh", "wlan", "show", "networks"]
-        elif upper in ("CONNECT", "WIFI CONNECT") or upper.startswith("WIFI CONNECT "):
-            ssid = original[12:].strip() if upper.startswith("WIFI CONNECT ") else ""
+            args = ["netsh", "wlan", "show", "networks", "mode=bssid"]
+        elif upper in ("CONNECT", "WIFI CONNECT") or connect_match:
             ssid = ssid or input("Saved Wi-Fi profile name (SSID): ").strip()
             if not ssid:
                 print("No Wi-Fi profile name was entered.")
                 return
+            if len(ssid.encode("utf-8")) > 32 or any(ord(char) < 32 or ord(char) == 127 for char in ssid):
+                print("Enter a Wi-Fi profile name up to 32 bytes long, without control characters.")
+                return
             args = ["netsh", "wlan", "connect", "name=" + ssid]
         elif upper in ("DISCONNECT", "WIFI DISCONNECT"):
             args = ["netsh", "wlan", "disconnect"]
-        else:
-            print("Use WIFI PROFILES, WIFI STATUS, WIFI SCAN, WIFI CONNECT [SSID], or WIFI DISCONNECT.")
+        elif upper in ("WIFI ON", "WIFI OFF"):
+            print("Use Windows Quick Settings or Settings > Network & Internet to toggle Wi-Fi.")
             return
+        else:
+            print("Unknown Wi-Fi command. Type WIFI HELP.")
+            return
+        try:
+            result = subprocess.run(args, check=False, timeout=90)
+            if result.returncode:
+                print("Wi-Fi command failed with exit code", result.returncode, "Type WIFI CHECK for diagnostics.")
+        except (OSError, subprocess.TimeoutExpired) as error:
+            print("Wi-Fi command could not complete:", error)
+        return
+
+    if not sys.platform.startswith("linux"):
+        print("Direct Wi-Fi commands support Windows and Linux. Use this system's Wi-Fi settings instead.")
+        return
+    if not shutil.which("nmcli"):
+        print("NetworkManager's nmcli is missing. Install it with CALC SUDO APT INSTALL network-manager.")
+        return
+    if upper in ("WIFI", "WIFI STATUS", "NETINFO WIFI"):
+        wifi_check()
+        return
+    if upper == "WIFI PROFILES":
+        profiles = _nmcli_output(["nmcli", "--terse", "--fields", "NAME,TYPE", "connection", "show"])
+        if profiles is None or profiles.returncode:
+            if profiles is not None:
+                print((profiles.stderr or profiles.stdout or "Could not read saved Wi-Fi profiles.").strip())
+            return
+        wireless = []
+        for line in (profiles.stdout or "").splitlines():
+            fields = line.rsplit(":", 1)
+            if len(fields) == 2 and fields[1] in ("wifi", "802-11-wireless"):
+                wireless.append(fields[0])
+        print("\n".join(wireless) if wireless else "No saved Wi-Fi profiles were found.")
+        return
+    elif upper in ("SCAN", "WIFI SCAN"):
+        devices = _nmcli_wifi_devices()
+        if devices is None:
+            return
+        if not devices:
+            wifi_check()
+            return
+        if not _wifi_device_ready(devices):
+            print("No Wi-Fi device is ready. Type WIFI CHECK for adapter diagnostics.")
+            return
+        radio = _nmcli_output(["nmcli", "radio", "wifi"])
+        if radio is not None and "disabled" in (radio.stdout or "").lower():
+            print("Wi-Fi is disabled. Type WIFI ON, then try WIFI SCAN again.")
+            return
+        rescan = subprocess.run(["nmcli", "device", "wifi", "rescan"], check=False, timeout=20)
+        if rescan.returncode:
+            print("Wi-Fi rescan failed with exit code", rescan.returncode, ". Showing cached scan results.")
+        args = ["nmcli", "--fields", "IN-USE,SSID,SECURITY,SIGNAL", "device", "wifi", "list"]
+    elif upper in ("CONNECT", "WIFI CONNECT") or connect_match:
+        devices = _nmcli_wifi_devices()
+        if devices is None:
+            return
+        if not devices:
+            wifi_check()
+            return
+        if not _wifi_device_ready(devices):
+            print("No Wi-Fi device is ready. Type WIFI CHECK for adapter diagnostics.")
+            return
+        ssid = ssid or input("Wi-Fi network name (SSID): ").strip()
+        if not ssid or len(ssid.encode("utf-8")) > 32 or any(ord(char) < 32 or ord(char) == 127 for char in ssid):
+            print("Enter a Wi-Fi network name up to 32 bytes long, without control characters.")
+            return
+        print("NetworkManager may prompt for the network password; CalculanatorOS does not display it.")
+        args = ["nmcli", "--ask", "device", "wifi", "connect", ssid]
+    elif upper in ("DISCONNECT", "WIFI DISCONNECT"):
+        devices = _nmcli_wifi_devices()
+        if devices is None:
+            return
+        connected = next((fields[0] for fields in devices if fields[2].lower().startswith("connected")), "")
+        if not connected:
+            print("No Wi-Fi connection is active.")
+            return
+        args = ["nmcli", "device", "disconnect", connected]
+    elif upper in ("WIFI ON", "WIFI OFF"):
+        args = ["nmcli", "radio", "wifi", "on" if upper.endswith("ON") else "off"]
     else:
-        if not shutil.which("nmcli"):
-            print("Debian Wi-Fi tools are missing. Add them with CALC SUDO APT INSTALL network-manager.")
-            return
-        if upper in ("WIFI", "WIFI PROFILES"):
-            args = ["nmcli", "--fields", "NAME,TYPE,DEVICE", "connection", "show"]
-        elif upper in ("WIFI STATUS", "NETINFO WIFI"):
-            subprocess.run(["nmcli", "radio", "wifi"], check=False, timeout=10)
-            args = ["nmcli", "device", "status"]
-        elif upper in ("SCAN", "WIFI SCAN"):
-            subprocess.run(["nmcli", "device", "wifi", "rescan"], check=False, timeout=15)
-            args = ["nmcli", "--fields", "IN-USE,SSID,SECURITY,SIGNAL", "device", "wifi", "list"]
-        elif upper in ("CONNECT", "WIFI CONNECT") or upper.startswith("WIFI CONNECT "):
-            ssid = original[12:].strip() if upper.startswith("WIFI CONNECT ") else ""
-            ssid = ssid or input("Wi-Fi network name (SSID): ").strip()
-            if not ssid or any(ord(character) < 32 for character in ssid):
-                print("Enter a valid Wi-Fi network name.")
-                return
-            args = ["nmcli", "--ask", "device", "wifi", "connect", ssid]
-        elif upper in ("DISCONNECT", "WIFI DISCONNECT"):
-            try:
-                listing = subprocess.run(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE", "device", "status"],
-                                         check=False, capture_output=True, text=True, timeout=10)
-                device = next((line.split(":", 2)[0] for line in listing.stdout.splitlines()
-                               if len(line.split(":")) >= 3 and line.split(":")[1] == "wifi"
-                               and line.split(":")[2] == "connected"), "")
-            except (OSError, subprocess.TimeoutExpired) as error:
-                print("Could not find an active Wi-Fi adapter:", error)
-                return
-            if not device:
-                print("No Wi-Fi connection is active.")
-                return
-            args = ["nmcli", "device", "disconnect", device]
-        else:
-            print("Use WIFI PROFILES, WIFI STATUS, WIFI SCAN, WIFI CONNECT [SSID], or WIFI DISCONNECT.")
-            return
+        print("Unknown Wi-Fi command. Type WIFI HELP.")
+        return
     try:
         result = subprocess.run(args, check=False, timeout=90)
         if result.returncode:
-            print("Wi-Fi command failed with exit code", result.returncode,
-                  "Check that the adapter and its network service are available.")
+            print("Wi-Fi command failed with exit code", result.returncode, "Type WIFI CHECK for diagnostics.")
     except (OSError, subprocess.TimeoutExpired) as error:
         print("Wi-Fi command could not complete:", error)
 
@@ -1842,7 +2001,7 @@ HELP_COMMANDS = (
     "SETTINGS [THEME|STARTUP|WALLPAPER] | WALLPAPER <path|DEFAULT> | COLOR [code] | HARDWARE | "
     "INFO | MORE INFO | ABOUT | CREATOR | VER | VERSION | DATE | UPTIME | CLEAR | "
     "CALC [expression] | CALC SUDO <safe action> | SUDO <safe action> | SHUTDOWN | REBOOT | "
-    "INSTRUMENTS | LED [ON|OFF] | WIFI [PROFILES|STATUS|SCAN|CONNECT|DISCONNECT] | "
+    "INSTRUMENTS | LED [ON|OFF] | WIFI [HELP|CHECK|STATUS|PROFILES|ON|OFF|SCAN|CONNECT|DISCONNECT] | "
     "BLUETOOTH | BT STATUS | BT DEVICES | BT SCAN | PKG HELP | PKG LIST | PKG INSTALL <name> | "
     "APT UPDATE | APT INSTALL <name> | LINUX HELP | WHOAMI | PWD | LS [path] | UNAME | DF | FREE | PS | "
     "UPDATE [CHECK|INSTALL] | UPDATE SOURCE <URL> | PING | NETINFO | IP | NOTE [text] | READ.NOTES | "
@@ -1855,7 +2014,7 @@ HELP_BOOK = (
     "APP <name> — launch an app by name, for example APP calculator.",
     "EDITOS — open the built-in Python editor for files beside the desktop OS; syntax checks and backups are automatic.",
     "SETTINGS — show saved user, theme, startup, wallpaper, and update preferences.",
-    "SETTINGS THEME <name> — save green, amber, plain, ocean, or violet desktop and terminal colors.",
+    "SETTINGS THEME <name> — save cyberpunk, green, amber, plain, ocean, or violet desktop and terminal colors.",
     "SETTINGS STARTUP <shell|menu|desktop> — choose the first screen after sign-in.",
     "SETTINGS WALLPAPER <path|DEFAULT> or WALLPAPER <path|DEFAULT> — set or reset the desktop image.",
     "DESKTOP — open the responsive graphical desktop. Esc/F11 leaves full screen; VirtualBox uses Right Ctrl as its host key.",
@@ -1871,7 +2030,13 @@ HELP_BOOK = (
     "CALC [expression] — safely calculate +, -, *, / and parentheses (maximum 256 characters).",
     "INSTRUMENTS or INSTRUMENT_PANEL — open the PC simulation panel.",
     "LED [ON|OFF] — view or change the simulated PC LED state.",
-    "WIFI PROFILES/STATUS/SCAN/CONNECT/DISCONNECT — use Windows netsh or Debian NetworkManager tools.",
+    "WIFI or WIFI STATUS — show PC Wi-Fi state. WIFI HELP lists all Wi-Fi commands.",
+    "WIFI CHECK — diagnose NetworkManager, Wi-Fi radio, and visible adapters; it explains missing VirtualBox Wi-Fi hardware.",
+    "WIFI PROFILES — list saved Wi-Fi profiles without displaying passwords.",
+    "WIFI SCAN — scan nearby networks. Linux uses NetworkManager and reports when no Wi-Fi adapter is visible.",
+    "WIFI CONNECT [SSID] — use a saved Windows profile or connect through Linux NetworkManager; any needed password is prompted by the host OS.",
+    "WIFI DISCONNECT — disconnect the active Wi-Fi adapter only.",
+    "WIFI ON/OFF — enable or disable Linux NetworkManager's Wi-Fi radio; Windows uses Quick Settings.",
     "BLUETOOTH or BT STATUS — show the Windows adapter or Debian controller status.",
     "BT DEVICES — list paired/known Bluetooth devices on Debian.",
     "BT SCAN — scan for Bluetooth Low Energy devices; Debian requires BlueZ and python3-bleak.",
@@ -1899,7 +2064,7 @@ HELP_BOOK = (
     "SECURITY — show a summary of local account and download safeguards.",
     "PASSWD — change the app password after verifying the current password.",
     "EXIT or QUIT — close CalculanatorOS.",
-    "PC hardware note — LED, temperature, and instrument-panel Wi-Fi signal are simulated; direct WIFI commands use the host adapter.",
+    "PC hardware note — LED, temperature, and instrument-panel Wi-Fi signal are simulated; direct WIFI/BT commands use the host adapter.",
 )
 
 
@@ -1907,14 +2072,11 @@ def main():
     global CURRENT_USER, COLOR_ENABLED, DEFAULT_COLOR
     session_started = time.monotonic()
     load_settings()
-    DEFAULT_COLOR = {"green": "0A", "amber": "0E", "plain": "07", "ocean": "0B", "violet": "0D"}.get(SETTINGS["theme"], "07")
+    DEFAULT_COLOR = {"cyberpunk": "0B", "green": "0A", "amber": "0E", "plain": "07", "ocean": "0B", "violet": "0D"}.get(SETTINGS["theme"], "0B")
     COLOR_ENABLED = enable_terminal_colors()
     set_console_color(DEFAULT_COLOR)
-    print("+==================================================+")
-    print("|                 CALCULANATOROS                  |")
-    print("|          PICO 2 W / DESKTOP EDITION             |")
-    print("+==================================================+")
-    print("VERSION =", VERSION, "| BUILD =", BUILD)
+    cyberpunk_banner()
+    set_console_color(DEFAULT_COLOR)
     if not authenticate():
         print("The terminal did not start.")
         reset_console_colors()
@@ -1924,7 +2086,7 @@ def main():
         save_settings()
     except OSError:
         print("Could not save the username preference; sign-in still succeeded.")
-    print("PC MODE: hardware features are simulated. Type HARDWARE or HELP.")
+    print("PC MODE: GPIO and instrument readings are simulated; WIFI/BT use the PC OS when supported. Type HARDWARE or HELP.")
     if not os.environ.get("CALCULANATOROS_FROM_DESKTOP"):
         if SETTINGS["startup"] == "menu":
             apps_menu()
@@ -1933,7 +2095,7 @@ def main():
 
     while True:
         try:
-            raw = input("calc> ").strip()
+            raw = input(shell_prompt()).strip()
         except (EOFError, KeyboardInterrupt):
             print("\nGoodbye!")
             break
@@ -1994,6 +2156,7 @@ def main():
             color_command(raw[6:])
         elif cmd == "HARDWARE":
             print("Mode: PC SIMULATION. No GPIO or sensor hardware is accessed by this desktop build.")
+            print("WIFI and Bluetooth commands can use PC adapters through the host operating system when supported.")
             print("On Pico 2 W, the separate MicroPython firmware uses its real onboard LED and RP2350 chip-temperature sensor.")
         elif cmd == "INFO":
             print("CalculanatorOS is an experimental desktop test shell and Pico 2 W MicroPython firmware project.")

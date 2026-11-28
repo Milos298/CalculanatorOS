@@ -1,7 +1,11 @@
+bluez
 ca-certificates
 console-setup
 curl
-bluez
+firmware-atheros
+firmware-brcm80211
+firmware-iwlwifi
+firmware-realtek
 fonts-dejavu-core
 iproute2
 iputils-ping

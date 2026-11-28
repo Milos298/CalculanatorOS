@@ -16,8 +16,14 @@ The Pico edition has a system dashboard, app launcher, settings saved in flash, 
 
 The root [`CalculanatorOS.py`](CalculanatorOS.py) file provides the command shell. [`CalculanatorOS_Desktop.py`](CalculanatorOS_Desktop.py) adds a responsive desktop with calculator, notes, files, themes, and a custom wallpaper picker. Use **Esc** or **F11** to leave full screen.
 
+The PC edition now starts with a neon Cyberpunk theme. Change it in Personalize or with `SETTINGS THEME CYBERPUNK`. The `WIFI` command shows adapter status; use `WIFI CHECK` for diagnostics, `WIFI HELP` for commands, and `WIFI SCAN` to list nearby networks. Linux uses NetworkManager, while Windows uses `netsh`. The boot ISO includes NetworkManager, BlueZ, and common Wi-Fi firmware; some adapters may need additional firmware.
+
+VirtualBox's usual NAT or bridged adapter provides network access to the guest but does not expose nearby Wi-Fi networks to it. For `WIFI SCAN` inside a VM, attach a USB Wi-Fi adapter to the guest. Oracle's [VirtualBox networking guide](https://download.virtualbox.org/virtualbox/7.2.22/UserManual.pdf) explains its guest adapter and bridged networking.
+
 The shell has `SHUTDOWN` and `REBOOT` with confirmation, `DESKTOP` to reopen the UI, and `SCREEN` to show the detected resolution. `CALC SUDO` requires the app password and an exact confirmation for limited APT and power actions; it does not open an unrestricted root shell.
 
 The [`boot-image/`](boot-image/) folder builds an x86-64 Debian Live ISO for a PC or VirtualBox. It is separate from the Pico firmware. A live session is temporary unless persistence or a writable system disk is configured. See [`boot-image/README.md`](boot-image/README.md) for build and boot instructions.
 
 The GitHub Actions workflow builds the ISO when the PC app or image builder changes. It uploads the ISO and checksum as workflow artifacts; it does not automatically create a public release.
+
+Download published PC and Pico builds from the [CalculanatorOS Releases page](https://github.com/Milos298/CalculanatorOS/releases). On the PC edition, `UPDATE CHECK` looks for the latest release manifest and `UPDATE` verifies the script before installing it.
