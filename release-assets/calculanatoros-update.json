@@ -21,8 +21,8 @@
     {
       "name": "host_services.py",
       "url": "https://github.com/Milos298/CalculanatorOS/releases/latest/download/host_services.py",
-      "sha256": "48547cf1f909a9e7c5a3d456fc57ab89117f78e8f7bf4417bbd5396170ab9816",
-      "size": 11927
+      "sha256": "1070bdd9a7c6c132461b1203bd4ceb00760ec550c7d6aa0dd15b64a9ed43e9a8",
+      "size": 12029
     },
     {
       "name": "workspace_files.py",

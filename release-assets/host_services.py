@@ -16,7 +16,7 @@ import time
 
 def _run(arguments, timeout=8):
     try:
-        result = subprocess.run(arguments, capture_output=True, text=True,
+        result = subprocess.run(arguments, capture_output=True, text=True, errors="replace",
                                 check=False, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as error:
         return None, type(error).__name__
@@ -74,7 +74,8 @@ def uptime_seconds():
     if os.name == "nt":
         try:
             import ctypes
-            return int(ctypes.windll.kernel32.GetTickCount64() / 1000)
+            ctypes.windll.kernel32.GetTickCount64.restype = ctypes.c_ulonglong
+            return int(ctypes.windll.kernel32.GetTickCount64() // 1000)
         except Exception:
             return None
     try:
@@ -91,8 +92,8 @@ def battery_status():
             import ctypes
 
             class PowerStatus(ctypes.Structure):
-                _fields_ = [("ACLineStatus", ctypes.c_byte), ("BatteryFlag", ctypes.c_byte),
-                            ("BatteryLifePercent", ctypes.c_byte), ("Reserved1", ctypes.c_byte),
+                _fields_ = [("ACLineStatus", ctypes.c_ubyte), ("BatteryFlag", ctypes.c_ubyte),
+                            ("BatteryLifePercent", ctypes.c_ubyte), ("Reserved1", ctypes.c_ubyte),
                             ("BatteryLifeTime", ctypes.c_ulong), ("BatteryFullLifeTime", ctypes.c_ulong)]
 
             status = PowerStatus()
