@@ -67,6 +67,13 @@ cp "${PACKAGE_DIR}/boot-image/autologin.conf" \
 cp "${PACKAGE_DIR}/boot-image/calculanatoros.list.chroot" \
     "${CONFIG_DIR}/package-lists/calculanatoros.list.chroot"
 
+# Windows checkouts may use CRLF, which live-build treats as part of package names.
+sed -i 's/\r$//' \
+    "${CONFIG_DIR}/package-lists/calculanatoros.list.chroot" \
+    "${CONFIG_DIR}/includes.chroot/usr/local/bin/calculanatoros-desktop" \
+    "${CONFIG_DIR}/includes.chroot/etc/skel/.bash_profile" \
+    "${CONFIG_DIR}/includes.chroot/etc/systemd/system/getty@tty1.service.d/autologin.conf"
+
 cd "${BUILD_DIR}"
 lb config \
     --mode debian \
@@ -75,8 +82,9 @@ lb config \
     --binary-images iso-hybrid \
     --archive-areas "main contrib non-free-firmware" \
     --security false \
-    --mirror-bootstrap "http://deb.debian.org/debian/" \
-    --mirror-binary "http://deb.debian.org/debian/" \
+    --mirror-bootstrap "https://deb.debian.org/debian/" \
+    --mirror-chroot "https://deb.debian.org/debian/" \
+    --mirror-binary "https://deb.debian.org/debian/" \
     --iso-application "CalculanatorOS Live" \
     --iso-volume "CALCULANATOROS" \
     --bootappend-live "boot=live components username=calculanator hostname=calculanatoros locales=en_US.UTF-8 keyboard-layouts=us"
