@@ -7,8 +7,8 @@ import os
 import hashlib
 
 NAME = "CalculanatorOS"
-VERSION = "0.6.0"
-BUILD = "2026-11-26"
+VERSION = "0.7.1 BETA"
+BUILD = "2026-11-28"
 NOTES = "notes.txt"
 SETTINGS_FILE = "calculanator_settings.txt"
 THEMES = ("green", "amber", "ocean", "plain")
@@ -18,7 +18,7 @@ PREFERENCES = dict(DEFAULT_PREFERENCES)
 LED_STATE = [False]
 HELP = (
     "HELP | HELP_BOOK | APPS | APP <name> | STATUS | SCREEN | SETTINGS [THEME|STARTUP] | "
-    "HARDWARE | INFO | VER | DATE | UPTIME | LED ON/OFF | WIFI [STATUS|IP|SCAN|CONNECT|DISCONNECT] | "
+    "HARDWARE | INFO | VER | DATE | UPTIME | LED ON/OFF/BLINK | WIFI [HELP|STATUS|IP|ON|OFF|SCAN|CONNECT|DISCONNECT] | "
     "BT [STATUS|SCAN] | PKG [HELP|LIST|INSTALL <name>] | NOTE [text] | READ.NOTES | CALC [expression] | "
     "FILES | STORAGE | INSTRUMENTS | MATRIX | SHUTDOWN | REBOOT | CLEAR | EXIT"
 )
@@ -37,6 +37,8 @@ HELP_BOOK = (
     "INFO, VER, VERSION — show system information and firmware version.",
     "DATE, UPTIME — show the Pico clock or time since the last restart.",
     "LED ON or LED OFF — control the onboard Pico LED.",
+    "LED BLINK [count] — blink the onboard LED 1–20 times, then leave it off.",
+    "WIFI HELP — show the Pico Wi-Fi command guide.",
     "WIFI STATUS or WIFI IP — show connection state and IP address.",
     "WIFI SCAN — list nearby Wi-Fi networks and signal strength.",
     "WIFI CONNECT [SSID] — connect without saving the Wi-Fi password.",
@@ -284,6 +286,30 @@ def chip_temperature_celsius():
         return 27 - (voltage - 0.706) / 0.001721, None
     except Exception as error:
         return None, str(error)
+
+def blink_led(count=3, interval_ms=250):
+    if not isinstance(count, int) or count < 1 or count > 20:
+        return "Blink count must be from 1 to 20."
+    try:
+        from machine import Pin
+        led = Pin("LED", Pin.OUT)
+        try:
+            for _ in range(count):
+                led.value(1)
+                if hasattr(time, "sleep_ms"):
+                    time.sleep_ms(interval_ms)
+                else:
+                    time.sleep(interval_ms / 1000)
+                led.value(0)
+                if hasattr(time, "sleep_ms"):
+                    time.sleep_ms(interval_ms)
+                else:
+                    time.sleep(interval_ms / 1000)
+        finally:
+            led.value(0)
+        return "Onboard LED blinked {} time(s).".format(count)
+    except Exception as error:
+        return "LED blink is unavailable: " + str(error)
 
 def password_prompt(label):
     try:
@@ -543,21 +569,42 @@ def run(command):
         except Exception:
             print("The timer is unavailable.")
     elif name == "LED":
-        if arg.lower() not in ("on", "off"):
-            print("Usage: LED ON or LED OFF")
-        else:
+        led_parts = arg.lower().split()
+        action = led_parts[0] if led_parts else ""
+        if action in ("on", "off") and len(led_parts) == 1:
             try:
                 from machine import Pin
-                Pin("LED", Pin.OUT).value(1 if arg.lower() == "on" else 0)
+                Pin("LED", Pin.OUT).value(1 if action == "on" else 0)
                 print("LED updated.")
             except Exception as error:
                 print("LED is unavailable:", error)
-    elif name == "WIFI" and arg.upper().split(" ", 1)[0] in ("SCAN", "CONNECT", "DISCONNECT", "STATUS", "IP"):
+        elif action == "blink" and len(led_parts) <= 2:
+            try:
+                count = int(led_parts[1]) if len(led_parts) > 1 else 3
+            except ValueError:
+                print("Usage: LED BLINK [count 1–20]")
+            else:
+                print(blink_led(count))
+        else:
+            print("Usage: LED ON, LED OFF, or LED BLINK [count 1–20]")
+    elif name == "WIFI" and arg.upper().split(" ", 1)[0] in ("HELP", "ON", "OFF", "SCAN", "CONNECT", "DISCONNECT", "STATUS", "IP"):
         wifi_parts = arg.split(" ", 1)
         action = wifi_parts[0].upper()
         wifi_name = wifi_parts[1].strip() if len(wifi_parts) > 1 else ""
         wlan = get_wifi()
-        if action == "SCAN":
+        if action == "HELP":
+            print("WIFI STATUS | WIFI IP | WIFI ON | WIFI OFF | WIFI SCAN | WIFI CONNECT [SSID] | WIFI DISCONNECT")
+            print("The Wi-Fi password is requested only when connecting and is not saved.")
+        elif action in ("ON", "OFF"):
+            if wlan is None:
+                print("Wi-Fi is unavailable on this board/runtime.")
+            else:
+                try:
+                    wlan.active(action == "ON")
+                    print("Wi-Fi radio enabled." if action == "ON" else "Wi-Fi radio disabled.")
+                except Exception as error:
+                    print("Could not change Wi-Fi radio state:", error)
+        elif action == "SCAN":
             if wlan is None:
                 print("Wi-Fi library is unavailable.")
             else:

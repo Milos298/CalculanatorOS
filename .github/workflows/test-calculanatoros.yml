@@ -1,0 +1,66 @@
+name: Test CalculanatorOS
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'CalculanatorOS.py'
+      - 'CalculanatorOS_Desktop.py'
+      - 'host_services.py'
+      - 'workspace_files.py'
+      - 'calculator.py'
+      - 'instrument_panel.py'
+      - 'matrix_mode.py'
+      - 'tools/**'
+      - 'Pico-Modular/**'
+      - 'Pico-SingleFile/**'
+      - 'tests/**'
+      - '.github/workflows/test-calculanatoros.yml'
+  pull_request:
+    paths:
+      - 'CalculanatorOS.py'
+      - 'CalculanatorOS_Desktop.py'
+      - 'host_services.py'
+      - 'workspace_files.py'
+      - 'calculator.py'
+      - 'instrument_panel.py'
+      - 'matrix_mode.py'
+      - 'tools/**'
+      - 'Pico-Modular/**'
+      - 'Pico-SingleFile/**'
+      - 'tests/**'
+      - '.github/workflows/test-calculanatoros.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  python-checks:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ['3.11', '3.12']
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Compile PC and Pico source
+        run: >-
+          python -m py_compile CalculanatorOS.py CalculanatorOS_Desktop.py
+          calculator.py instrument_panel.py matrix_mode.py host_services.py
+          workspace_files.py tools/package_release.py Pico-Modular/account.py
+          Pico-Modular/calculator.py Pico-Modular/commands.py
+          Pico-Modular/config.py Pico-Modular/devices.py Pico-Modular/main.py
+          Pico-Modular/preferences.py Pico-Modular/storage.py
+          Pico-SingleFile/calculanator_os.py
+
+      - name: Run tests
+        run: python -m unittest discover -s tests -v

@@ -1,10 +1,11 @@
-"""CalculanatorOS desktop prototype and Pico command simulator.
+"""CalculanatorOS PC command shell for the Debian Live and desktop editions.
 
-Run with Python on a PC. Hardware features are simulated unless marked PC.
-The Pico firmware version is in Documents/CalculanatorOS/Pico-Modular.
+GPIO and Pico sensors are not available in PC mode. Hardware-backed Pico
+firmware lives in Pico-Modular and Pico-SingleFile.
 """
 import datetime
 import ast
+import calendar as calendar_module
 import getpass
 import hashlib
 import hmac
@@ -15,6 +16,7 @@ import random
 import re
 import secrets
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -23,8 +25,16 @@ import urllib.request
 import urllib.parse
 import urllib.error
 import webbrowser
+try:
+    import host_services
+except ImportError:
+    host_services = None
+try:
+    import workspace_files
+except ImportError:
+    workspace_files = None
 
-VERSION = "0.7.1 BETA"
+VERSION = "0.8.0 BETA"
 BUILD = "2026.11.28"
 UPDATE_SOURCE_DEFAULT = "https://github.com/Milos298/CalculanatorOS/releases/latest/download/calculanatoros-update.json"
 LED_STATE = False
@@ -38,9 +48,10 @@ PBKDF2_ITERATIONS = 600000
 LEGACY_PBKDF2_ITERATIONS = 120000
 SETTINGS = {
     "username": "", "theme": "cyberpunk", "startup": "desktop",
-    "update_source": UPDATE_SOURCE_DEFAULT, "wallpaper": "",
+    "update_source": UPDATE_SOURCE_DEFAULT, "wallpaper": "", "aliases": {},
 }
 CURRENT_USER = ""
+COMMAND_HISTORY = []
 CURRENT_COLOR = "07"
 DEFAULT_COLOR = "07"
 COLOR_ENABLED = False
@@ -132,9 +143,10 @@ def cyberpunk_banner():
 
 
 def shell_prompt():
+    label = (CURRENT_USER + "@calc>") if CURRENT_USER else "calc>"
     if COLOR_ENABLED:
-        return "\033[96mcalc>\033[0m" + ansi_color_sequence(CURRENT_COLOR) + " "
-    return "calc> "
+        return "\033[96m" + label + "\033[0m" + ansi_color_sequence(CURRENT_COLOR) + " "
+    return label + " "
 
 
 def password_hash(password, salt, iterations=PBKDF2_ITERATIONS):
@@ -396,6 +408,14 @@ def load_settings():
                 settings["startup"] = stored["startup"]
             if isinstance(stored.get("wallpaper"), str):
                 settings["wallpaper"] = stored["wallpaper"][:2048]
+            aliases = stored.get("aliases", {})
+            if isinstance(aliases, dict):
+                for name, target in aliases.items():
+                    if (isinstance(name, str) and re.fullmatch(r"[a-z][a-z0-9_-]{0,23}", name)
+                            and name.upper() not in RESERVED_ALIAS_NAMES
+                            and isinstance(target, str) and 0 < len(target) <= 160
+                            and "\n" not in target and "\r" not in target):
+                        settings["aliases"][name] = target
             if isinstance(stored.get("update_source"), str):
                 try:
                     settings["update_source"] = normalize_update_source(stored["update_source"])
@@ -436,6 +456,7 @@ def settings_command(argument=""):
         print("Startup:", SETTINGS["startup"])
         print("Update source:", SETTINGS.get("update_source") or "(not configured)")
         print("Wallpaper:", SETTINGS.get("wallpaper") or "CalculanatorOS default")
+        print("Command shortcuts:", len(SETTINGS.get("aliases", {})))
         print("Usage: SETTINGS THEME <cyberpunk|green|amber|plain|ocean|violet>")
         print("       SETTINGS STARTUP <shell|menu|desktop> | SETTINGS WALLPAPER <path|DEFAULT>")
         return
@@ -684,6 +705,165 @@ def files_app():
     file_tree()
 
 
+def file_manager_app():
+    print("File Manager — all paths are confined to CalculanatorOS_Files.")
+    print("Type FILE HELP for actions, or /back to return.")
+    while True:
+        command = input("Files> ").strip()
+        if command.lower() in ("/back", "back", "exit"):
+            return
+        if command:
+            file_command(command)
+
+
+def file_command(argument=""):
+    """File tools are intentionally confined to CalculanatorOS_Files."""
+    parts = argument.strip().split(maxsplit=1)
+    action = parts[0].upper() if parts else "HELP"
+    path = parts[1].strip() if len(parts) > 1 else ""
+    if workspace_files is None and action not in ("HELP", "TREE"):
+        print("The file manager component is missing. Use the complete CalculanatorOS package, then restart.")
+        return
+    if action in ("HELP", ""):
+        print("FILE LIST [folder] | FILE TREE | FILE READ <path> | FILE WRITE <path>")
+        print("FILE MKDIR <folder> | FILE TOUCH <path> | FILE DELETE <path>")
+        print("All paths stay inside", FILES_DIR)
+        return
+    try:
+        if action in ("LIST", "LS"):
+            rows = workspace_files.list_directory(path)
+            print("CalculanatorOS_Files/" + (path.strip("/\\") + "/" if path else ""))
+            if not rows:
+                print("  (empty)")
+            for row in rows:
+                label = row[0] + ("/" if row[1] == "folder" else "")
+                detail = "{} bytes".format(row[2]) if len(row) > 2 else row[1]
+                print("  {:<32} {}".format(label, detail))
+        elif action == "TREE":
+            file_tree()
+        elif action == "READ":
+            if not path:
+                raise ValueError("Usage: FILE READ <path>")
+            print(workspace_files.read_text(path), end="")
+        elif action == "WRITE":
+            if not path:
+                raise ValueError("Usage: FILE WRITE <path>")
+            destination = workspace_files.resolve(path)
+            if os.path.exists(destination) and input("Replace this file? Type OVERWRITE: ").strip() != "OVERWRITE":
+                print("Write cancelled.")
+                return
+            print("Enter text. Type .SAVE on its own line to write, or .CANCEL to discard.")
+            lines = []
+            while True:
+                line = input("| ")
+                if line == ".SAVE":
+                    break
+                if line == ".CANCEL":
+                    print("Write cancelled.")
+                    return
+                lines.append(line)
+                if sum(len(item) + 1 for item in lines) > workspace_files.MAX_TEXT_BYTES:
+                    print("File size limit reached (2 MiB). Write cancelled.")
+                    return
+            saved = workspace_files.write_text(path, "\n".join(lines) + ("\n" if lines else ""))
+            print("Saved:", saved)
+        elif action == "MKDIR":
+            if not path:
+                raise ValueError("Usage: FILE MKDIR <folder>")
+            print("Created folder:", workspace_files.make_directory(path))
+        elif action == "TOUCH":
+            if not path:
+                raise ValueError("Usage: FILE TOUCH <path>")
+            print("Created file:", workspace_files.create_file(path))
+        elif action == "DELETE":
+            if not path:
+                raise ValueError("Usage: FILE DELETE <path>")
+            target = workspace_files.resolve(path)
+            if not os.path.isfile(target):
+                raise FileNotFoundError("Only regular files can be deleted.")
+            if input("Permanently delete " + path + "? Type DELETE: ").strip() != "DELETE":
+                print("Delete cancelled.")
+                return
+            print("Deleted:", workspace_files.delete_file(path))
+        else:
+            print("Unknown file action. Type FILE HELP.")
+    except (OSError, UnicodeError, ValueError) as error:
+        print("File operation failed:", error)
+
+
+def history_command(argument=""):
+    if argument.strip().upper() == "CLEAR":
+        if input("Clear this session's command history? Type CLEAR: ").strip() == "CLEAR":
+            COMMAND_HISTORY.clear()
+            print("Session history cleared.")
+        else:
+            print("History was kept.")
+        return
+    if argument.strip():
+        print("Usage: HISTORY [CLEAR]")
+        return
+    if not COMMAND_HISTORY:
+        print("This session has no commands yet.")
+        return
+    for number, command in enumerate(COMMAND_HISTORY[-40:], 1):
+        print("{:02d} | {}".format(number, command))
+
+
+def sanitize_history_entry(command):
+    upper = command.upper()
+    if upper.startswith("NOTE "):
+        return "NOTE [text redacted]"
+    if upper.startswith("FILE WRITE "):
+        return "FILE WRITE [path redacted]"
+    if upper.startswith(("START ", "UPDATE SOURCE ")):
+        return command.split(maxsplit=1)[0] + " [address redacted]"
+    return command[:180]
+
+
+def alias_command(argument=""):
+    aliases = SETTINGS.setdefault("aliases", {})
+    value = argument.strip()
+    if not value or value.upper() == "LIST":
+        print("Saved command shortcuts:")
+        if not aliases:
+            print("  (none)")
+        for name, target in sorted(aliases.items()):
+            print("  {} = {}".format(name, target))
+        print("Create one with ALIAS name=command; remove it with ALIAS DELETE name.")
+        return
+    parts = value.split(maxsplit=1)
+    if parts[0].upper() == "DELETE" and len(parts) == 2:
+        name = parts[1].strip().lower()
+        if name not in aliases:
+            print("No shortcut named", name)
+            return
+        del aliases[name]
+    else:
+        if "=" not in value:
+            print("Usage: ALIAS name=command | ALIAS DELETE name | ALIAS LIST")
+            return
+        name, target = (part.strip() for part in value.split("=", 1))
+        name = name.lower()
+        target = " ".join(target.split())
+        if (not re.fullmatch(r"[a-z][a-z0-9_-]{0,23}", name) or not target or len(target) > 160
+                or any(ord(char) < 32 or ord(char) == 127 for char in target)):
+            print("Use a short name (letters, numbers, _ or -) and a command under 160 characters.")
+            return
+        if name.upper() in RESERVED_ALIAS_NAMES:
+            print("That shortcut name is already used by a system command or app.")
+            return
+        target_command = target.split(maxsplit=1)[0].lower()
+        if target_command == name or target_command in aliases:
+            print("Shortcuts cannot point to another shortcut.")
+            return
+        aliases[name] = target
+    try:
+        save_settings()
+        print("Shortcut settings saved.")
+    except OSError as error:
+        print("Could not save shortcut settings:", error)
+
+
 def save_source_file(filename, source):
     """Validate and atomically save one top-level Python file beside the desktop OS."""
     if not re.fullmatch(r"[A-Za-z0-9_.-]+\.py", filename) or filename in (".py", "..py"):
@@ -922,22 +1102,146 @@ def password_generator_app():
     print("Copy it to a password manager, then clear the terminal if needed.")
 
 
+def host_system_snapshot():
+    if host_services is not None:
+        return host_services.system_snapshot(BASE_DIR)
+    try:
+        disk = shutil.disk_usage(BASE_DIR)
+        disk_text = "{:.1f} GiB free of {:.1f} GiB".format(disk.free / (1024 ** 3), disk.total / (1024 ** 3))
+    except OSError:
+        disk_text = "unavailable"
+    return {
+        "host": platform.node() or "unknown", "os": platform.platform(),
+        "architecture": platform.machine() or "unknown", "python": platform.python_version(),
+        "cpu_count": os.cpu_count() or 0, "memory": "full package component not installed",
+        "disk": disk_text, "uptime": "full package component not installed",
+        "battery": "full package component not installed",
+    }
+
+
+def host_process_snapshot(limit=15):
+    if host_services is not None:
+        return host_services.process_snapshot(limit)
+    return "The process monitor component is missing. Install the complete CalculanatorOS package."
+
+
+def host_network_snapshot():
+    if host_services is not None:
+        return host_services.network_snapshot()
+    command = ["ipconfig"] if os.name == "nt" else ([shutil.which("ip"), "-brief", "address"] if shutil.which("ip") else None)
+    if not command:
+        return "Network tools need the full CalculanatorOS package."
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, check=False, timeout=8)
+        return (result.stdout or result.stderr or "No interface information returned.").strip()
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return "Network details unavailable: " + type(error).__name__
+
+
+def host_wifi_snapshot():
+    if host_services is not None:
+        return host_services.wifi_snapshot()
+    return "Wi-Fi center needs the full CalculanatorOS package. Existing WIFI commands remain available."
+
+
+def host_wifi_scan():
+    if host_services is not None:
+        return host_services.wifi_scan()
+    return "Wi-Fi scan center needs the full CalculanatorOS package. Use WIFI SCAN in this shell."
+
+
+def host_bluetooth_snapshot():
+    if host_services is not None:
+        return host_services.bluetooth_snapshot()
+    return "Bluetooth center needs the full CalculanatorOS package. Use BT STATUS in this shell."
+
+
+def host_bluetooth_scan():
+    if host_services is not None:
+        return host_services.bluetooth_scan()
+    return "Bluetooth scan center needs the full CalculanatorOS package. Use BT SCAN in this shell."
+
+
 def system_dashboard_app():
     print("=== SYSTEM DASHBOARD (READ ONLY) ===")
-    print("Operating system:", platform.platform())
-    print("Python:", platform.python_version())
-    print("Architecture:", platform.machine() or "unknown")
-    print("Logical CPU cores:", os.cpu_count() or "unknown")
+    snapshot = host_system_snapshot()
+    print("Host:", snapshot["host"])
+    print("Operating system:", snapshot["os"])
+    print("Python:", snapshot["python"])
+    print("Architecture:", snapshot["architecture"])
+    print("Logical CPU cores:", snapshot["cpu_count"])
     print("CalculanatorOS session:", round(time.monotonic() - BOOT_TIME, 1), "seconds")
     print("Signed-in user:", SETTINGS.get("username") or "unknown")
     print("Theme / startup:", SETTINGS["theme"], "/", SETTINGS["startup"])
-    try:
-        disk = shutil.disk_usage(BASE_DIR)
-        print("Disk free:", round(disk.free / (1024 ** 3), 2), "GiB of",
-              round(disk.total / (1024 ** 3), 2), "GiB")
-    except OSError as error:
-        print("Disk information unavailable:", error)
+    print("Memory:", snapshot["memory"])
+    print("Disk:", snapshot["disk"])
+    print("Host uptime:", snapshot["uptime"])
+    print("Battery:", snapshot["battery"])
     print("Hardware mode: PC simulation")
+
+
+def process_monitor_app():
+    print("=== PROCESS MONITOR (READ ONLY) ===")
+    print("Top host processes; no process is stopped or changed.")
+    print(host_process_snapshot(20))
+
+
+def network_tools_app():
+    while True:
+        print("\n=== NETWORK CONTROL CENTER ===")
+        print("1 Host network interfaces | 2 Wi-Fi adapter status | 3 Scan nearby Wi-Fi")
+        print("4 Bluetooth status | 5 Bluetooth LE scan | 0 Back")
+        choice = input("Network> ").strip()
+        if choice in ("0", "BACK", "EXIT"):
+            return
+        if choice == "1":
+            print(host_network_snapshot())
+        elif choice == "2":
+            print(host_wifi_snapshot())
+        elif choice == "3":
+            print(host_wifi_scan())
+        elif choice == "4":
+            print(host_bluetooth_snapshot())
+        elif choice == "5":
+            print(host_bluetooth_scan())
+        else:
+            print("Choose 0 through 5.")
+
+
+def calendar_app(argument=""):
+    current = datetime.date.today()
+    year, month = current.year, current.month
+    if argument.strip():
+        try:
+            year_text, month_text = argument.strip().split("-", 1)
+            year, month = int(year_text), int(month_text)
+            if not 1 <= month <= 12 or not 1 <= year <= 9999:
+                raise ValueError
+        except ValueError:
+            print("Usage: CALENDAR [YYYY-MM]")
+            return
+    print("Use N for next month, P for previous, or Q to return.")
+    while True:
+        print("\n" + calendar_module.month(year, month))
+        choice = input("Calendar> ").strip().lower()
+        if choice in ("q", "quit", "back", ""):
+            return
+        if choice == "n":
+            year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+        elif choice == "p":
+            year, month = (year - 1, 12) if month == 1 else (year, month - 1)
+        else:
+            print("Use N, P, or Q.")
+
+
+def matrix_mode_app():
+    print("Matrix mode — press Ctrl+C to stop.")
+    try:
+        for _ in range(24):
+            print("".join(random.choice("01ABCDEFGHIJKLMNOPQRSTUVWXYZ") for _ in range(72)))
+            time.sleep(0.06)
+    except KeyboardInterrupt:
+        print("\nMatrix mode stopped.")
 
 
 BOOT_TIME = time.monotonic()
@@ -1047,8 +1351,71 @@ def download_file():
             os.remove(temp_path)
 
 
+def download_manager_app():
+    os.makedirs(DOWNLOAD_DIR, exist_ok=True)
+    while True:
+        print("\n=== DOWNLOAD MANAGER ===")
+        try:
+            entries = sorted(os.scandir(DOWNLOAD_DIR), key=lambda item: item.name.casefold())
+        except OSError as error:
+            print("Could not list downloads:", error)
+            return
+        if not entries:
+            print("No downloads yet.")
+        for entry in entries:
+            try:
+                if entry.is_symlink():
+                    description = "link (not opened)"
+                elif entry.is_file(follow_symlinks=False):
+                    description = "{} bytes".format(entry.stat(follow_symlinks=False).st_size)
+                else:
+                    description = "folder"
+            except OSError:
+                description = "unavailable"
+            print("- {} — {}".format(entry.name, description))
+        print("1 Download HTTPS file | 2 Open Downloads folder | 3 Delete a file | 0 Back")
+        choice = input("Downloads> ").strip()
+        if choice in ("0", "BACK", "EXIT"):
+            return
+        if choice == "1":
+            download_file()
+        elif choice == "2":
+            try:
+                if os.name == "nt":
+                    os.startfile(DOWNLOAD_DIR)
+                else:
+                    manager = shutil.which("xdg-open") or shutil.which("pcmanfm")
+                    if not manager:
+                        print("No graphical file manager is installed. Folder:", DOWNLOAD_DIR)
+                    else:
+                        subprocess.Popen([manager, DOWNLOAD_DIR], start_new_session=True)
+            except OSError as error:
+                print("Could not open Downloads:", error)
+        elif choice == "3":
+            name = input("Exact filename to delete: ").strip()
+            safe_name = os.path.basename(name.replace("\\", "/"))
+            path = os.path.join(DOWNLOAD_DIR, safe_name)
+            if (not safe_name or safe_name != name.replace("\\", "/")
+                    or os.path.islink(path) or not os.path.isfile(path)):
+                print("Choose an existing regular file from the Downloads list.")
+            elif input("Permanently delete " + safe_name + "? Type DELETE: ").strip() == "DELETE":
+                try:
+                    os.remove(path)
+                    print("Deleted:", safe_name)
+                except OSError as error:
+                    print("Could not delete that download:", error)
+            else:
+                print("Delete cancelled.")
+        else:
+            print("Choose 0, 1, 2, or 3.")
+
+
 MAX_UPDATE_MANIFEST_BYTES = 64 * 1024
 MAX_UPDATE_SCRIPT_BYTES = 2 * 1024 * 1024
+MAX_UPDATE_COMPONENT_BYTES = 2 * 1024 * 1024
+UPDATE_COMPONENT_NAMES = frozenset((
+    "CalculanatorOS.py", "CalculanatorOS_Desktop.py", "host_services.py", "workspace_files.py",
+))
 UPDATE_MANIFEST_NAME = "calculanatoros-update.json"
 
 
@@ -1148,13 +1515,52 @@ def fetch_update_manifest(source=None):
     if size is not None and (not isinstance(size, int) or isinstance(size, bool)
                              or size < 1 or size > MAX_UPDATE_SCRIPT_BYTES):
         raise ValueError("The update manifest has an invalid script size.")
-    return {
+    result = {
         "version": version,
         "build": build,
         "url": url,
         "sha256": checksum.lower(),
         "size": size,
     }
+    raw_files = release.get("files")
+    if raw_files is not None:
+        if not isinstance(raw_files, list) or len(raw_files) != len(UPDATE_COMPONENT_NAMES):
+            raise ValueError("The update manifest must list every desktop package component exactly once.")
+        files = []
+        seen = set()
+        total_size = 0
+        for item in raw_files:
+            if not isinstance(item, dict):
+                raise ValueError("Every update component must be a JSON object.")
+            name = item.get("name")
+            file_url = item.get("url")
+            file_hash = item.get("sha256")
+            file_size = item.get("size")
+            if not isinstance(name, str) or name not in UPDATE_COMPONENT_NAMES or name in seen:
+                raise ValueError("The update manifest contains an unknown or duplicate component name.")
+            try:
+                component_url = urllib.parse.urlsplit(file_url) if isinstance(file_url, str) else None
+            except ValueError as error:
+                raise ValueError("An update component URL is invalid.") from error
+            if (component_url is None or component_url.scheme.lower() != "https"
+                    or not component_url.hostname or component_url.username or component_url.password):
+                raise ValueError("Every update component URL must use HTTPS without embedded credentials.")
+            if not isinstance(file_hash, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", file_hash):
+                raise ValueError("Every update component must include a 64-digit SHA-256 checksum.")
+            if (not isinstance(file_size, int) or isinstance(file_size, bool)
+                    or file_size < 1 or file_size > MAX_UPDATE_COMPONENT_BYTES):
+                raise ValueError("An update component has an invalid size.")
+            files.append({"name": name, "url": file_url, "sha256": file_hash.lower(), "size": file_size})
+            seen.add(name)
+            total_size += file_size
+        if seen != UPDATE_COMPONENT_NAMES or total_size > MAX_UPDATE_COMPONENT_BYTES * len(UPDATE_COMPONENT_NAMES):
+            raise ValueError("The update manifest is missing a required desktop component.")
+        main_file = next(item for item in files if item["name"] == "CalculanatorOS.py")
+        if (main_file["sha256"] != result["sha256"]
+                or (result["size"] is not None and main_file["size"] != result["size"])):
+            raise ValueError("The primary script metadata does not match the package file list.")
+        result["files"] = files
+    return result
 
 
 def _version_key(value):
@@ -1221,6 +1627,35 @@ def download_verified_update(release):
     return payload
 
 
+def download_verified_update_files(release):
+    """Download and verify every named PC component before writing any file."""
+    files = release.get("files")
+    if not files:
+        return {"CalculanatorOS.py": download_verified_update(release)}
+    payloads = {}
+    for spec in files:
+        name = spec["name"]
+        payload = _read_https_url(spec["url"], MAX_UPDATE_COMPONENT_BYTES, name)
+        if len(payload) != spec["size"]:
+            raise ValueError(name + " size does not match the release manifest.")
+        digest = hashlib.sha256(payload).hexdigest()
+        if not hmac.compare_digest(digest, spec["sha256"]):
+            raise ValueError(name + " failed its SHA-256 check; no update files were installed.")
+        try:
+            source = payload.decode("utf-8-sig")
+            compile(source, name, "exec")
+        except (UnicodeError, SyntaxError) as error:
+            raise ValueError(name + " is not valid Python source.") from error
+        if name == "CalculanatorOS.py":
+            version, build = source_version_and_build(source)
+            if version != release["version"] or build != release["build"]:
+                raise ValueError("The script VERSION or BUILD does not match the release manifest.")
+        payloads[name] = payload
+    if set(payloads) != UPDATE_COMPONENT_NAMES:
+        raise ValueError("The verified update is missing a required PC component.")
+    return payloads
+
+
 def install_verified_update(release, payload, target_path=None):
     target = os.path.abspath(target_path or __file__)
     root = os.path.realpath(os.path.dirname(target))
@@ -1248,6 +1683,80 @@ def install_verified_update(release, payload, target_path=None):
             os.remove(temp_path)
 
 
+def update_components_need_repair(release):
+    """Return package files that are absent or different from the verified release."""
+    missing = []
+    for spec in release.get("files", ()):
+        target = os.path.join(BASE_DIR, spec["name"])
+        if os.path.islink(target) or not os.path.isfile(target):
+            missing.append(spec["name"])
+            continue
+        digest = hashlib.sha256()
+        try:
+            with open(target, "rb") as file:
+                for chunk in iter(lambda: file.read(65536), b""):
+                    digest.update(chunk)
+        except OSError:
+            missing.append(spec["name"])
+            continue
+        if not hmac.compare_digest(digest.hexdigest(), spec["sha256"]):
+            missing.append(spec["name"])
+    return missing
+
+
+def install_verified_update_files(payloads):
+    """Stage all known components, back them up, then replace them as a set."""
+    if set(payloads) - UPDATE_COMPONENT_NAMES or "CalculanatorOS.py" not in payloads:
+        raise ValueError("The update contains unsupported file names.")
+    root = os.path.realpath(BASE_DIR)
+    backup_dir = os.path.join(FILES_DIR, "Backups")
+    os.makedirs(backup_dir, exist_ok=True)
+    timestamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    staged = {}
+    backups = {}
+    replaced = []
+    try:
+        for name, payload in payloads.items():
+            target = os.path.abspath(os.path.join(root, name))
+            if (os.path.dirname(target) != root or os.path.islink(target)
+                    or (os.path.exists(target) and not os.path.isfile(target))):
+                raise ValueError("Unsafe update target: " + name)
+            if os.path.isfile(target):
+                backup = os.path.join(backup_dir, name + "." + timestamp + ".bak")
+                shutil.copy2(target, backup)
+                backups[name] = backup
+            temp_path = None
+            with tempfile.NamedTemporaryFile("wb", dir=root, prefix=".calculanator-update-",
+                                             suffix=".tmp", delete=False) as file:
+                temp_path = file.name
+                file.write(payload)
+                file.flush()
+                os.fsync(file.fileno())
+            staged[name] = temp_path
+        for name, temp_path in staged.items():
+            target = os.path.join(root, name)
+            os.replace(temp_path, target)
+            staged[name] = None
+            replaced.append(name)
+    except Exception:
+        for name in reversed(replaced):
+            target = os.path.join(root, name)
+            backup = backups.get(name)
+            try:
+                if backup:
+                    shutil.copy2(backup, target)
+                elif os.path.exists(target):
+                    os.remove(target)
+            except OSError:
+                pass
+        raise
+    finally:
+        for temp_path in staged.values():
+            if temp_path and os.path.exists(temp_path):
+                os.remove(temp_path)
+    return backups
+
+
 def update_command(argument=""):
     parts = argument.strip().split(maxsplit=1)
     action = parts[0].upper() if parts else "INSTALL"
@@ -1272,21 +1781,31 @@ def update_command(argument=""):
         return
     try:
         release = fetch_update_manifest()
-        if not update_is_newer(release):
+        repair_files = update_components_need_repair(release)
+        newer = update_is_newer(release)
+        if not newer and not repair_files:
             print("CalculanatorOS is up to date ({} / {}).".format(VERSION, BUILD))
             return
-        print("Update available: {} / {} (current: {} / {}).".format(
-            release["version"], release["build"], VERSION, BUILD
-        ))
+        if newer:
+            print("Update available: {} / {} (current: {} / {}).".format(
+                release["version"], release["build"], VERSION, BUILD
+            ))
+        else:
+            print("This installation is missing or has modified package components:", ", ".join(repair_files))
         if action == "CHECK":
-            print("Run UPDATE or UPDATE INSTALL to install it.")
+            print("Run UPDATE or UPDATE INSTALL to download and verify the complete PC package.")
             return
         if input("Type INSTALL to download, verify, and install this update: ").strip() != "INSTALL":
             print("Update cancelled.")
             return
-        payload = download_verified_update(release)
-        backup = install_verified_update(release, payload)
-        print("Update installed. Backup:", backup)
+        payloads = download_verified_update_files(release)
+        backups = install_verified_update_files(payloads)
+        if backups:
+            print("Updated file backups:")
+            for name, backup in backups.items():
+                print("-", name, "->", backup)
+        else:
+            print("No prior package files needed backup.")
         print("Restart CalculanatorOS to run version", release["version"] + ".")
     except urllib.error.HTTPError as error:
         if error.code == 404:
@@ -1963,7 +2482,7 @@ def instrument_command(command):
 
 
 def system_tools_app():
-    commands = ("WHOAMI", "PWD", "LS", "UNAME", "DF", "FREE", "PS", "IP", "UPTIME")
+    commands = ("SYSINFO", "MEMORY", "PROCESSES", "BATTERY", "NETWORK", "WHOAMI", "PWD", "LS", "UNAME", "DF", "FREE", "PS", "IP", "UPTIME")
     while True:
         print("\n=== SYSTEM TOOLS ===")
         for number, name in enumerate(commands, 1):
@@ -1979,7 +2498,18 @@ def system_tools_app():
         else:
             print("Choose a command name, number, or 0.")
             continue
-        debian_command(name)
+        if name == "SYSINFO":
+            system_dashboard_app()
+        elif name == "MEMORY":
+            print("Host memory:", host_system_snapshot()["memory"])
+        elif name == "PROCESSES":
+            process_monitor_app()
+        elif name == "BATTERY":
+            print("Host battery:", host_system_snapshot()["battery"])
+        elif name == "NETWORK":
+            print(host_network_snapshot())
+        else:
+            debian_command(name)
 
 
 register_app("calculator", "Evaluate arithmetic expressions.", calculator_mode)
@@ -1991,27 +2521,40 @@ register_app("dashboard", "View read-only PC and CalculanatorOS status.", system
 register_app("password-generator", "Create a random password; it is not saved.", password_generator_app)
 register_app("stopwatch", "Measure elapsed time.", stopwatch)
 register_app("files", "View the safe file tree for the OS sandbox.", files_app)
+register_app("file-manager", "Create, read, edit, and remove files in the OS data folder.", file_manager_app)
 register_app("editor", "Edit Python source with syntax checks and automatic backups.", edit_os_app)
 register_app("desktop", "Open the responsive graphical desktop.", open_desktop)
 register_app("system", "Open common read-only Debian and PC system commands.", system_tools_app)
+register_app("processes", "Inspect host processes without changing them.", process_monitor_app)
+register_app("network", "View network adapters, Wi-Fi, and Bluetooth.", network_tools_app)
+register_app("calendar", "Browse a printable monthly calendar.", calendar_app)
+register_app("downloads", "Review, create, and remove saved downloads.", download_manager_app)
+register_app("browser", "Open an HTTP or HTTPS address in the host browser.", lambda: start_url(""))
+register_app("matrix", "Run a short interruptible terminal animation.", matrix_mode_app)
 
 
 HELP_COMMANDS = (
-    "HELP | HELP_BOOK | APPS | APP <name> | MENU | EDITOS | DESKTOP | TERMINAL | SCREEN [INFO|DESKTOP|TERMINAL] | "
+    "HELP | HELP_BOOK | APPS | APP <name> | MENU | ALIAS [LIST|name=command|DELETE name] | HISTORY [CLEAR] | EDITOS | DESKTOP | TERMINAL | SCREEN [INFO|DESKTOP|TERMINAL] | "
     "SETTINGS [THEME|STARTUP|WALLPAPER] | WALLPAPER <path|DEFAULT> | COLOR [code] | HARDWARE | "
-    "INFO | MORE INFO | ABOUT | CREATOR | VER | VERSION | DATE | UPTIME | CLEAR | "
+    "INFO | MORE INFO | ABOUT | CREATOR | VER | VERSION | DATE | CALENDAR [YYYY-MM] | UPTIME | SYSINFO | MEMORY | PROCESSES | BATTERY | NETWORK [WIFI|SCAN] | CLEAR | "
     "CALC [expression] | CALC SUDO <safe action> | SUDO <safe action> | SHUTDOWN | REBOOT | "
     "INSTRUMENTS | LED [ON|OFF] | WIFI [HELP|CHECK|STATUS|PROFILES|ON|OFF|SCAN|CONNECT|DISCONNECT] | "
     "BLUETOOTH | BT STATUS | BT DEVICES | BT SCAN | PKG HELP | PKG LIST | PKG INSTALL <name> | "
     "APT UPDATE | APT INSTALL <name> | LINUX HELP | WHOAMI | PWD | LS [path] | UNAME | DF | FREE | PS | "
     "UPDATE [CHECK|INSTALL] | UPDATE SOURCE <URL> | PING | NETINFO | IP | NOTE [text] | READ.NOTES | "
-    "MATRIX | FILE TREE | TREE | DOWNLOAD | CAL.APT INSTALL | START <website> | PASSWD | SECURITY | EXIT | QUIT"
+    "MATRIX | FILE TREE | TREE | FILE [HELP|LIST|READ|WRITE|MKDIR|TOUCH|DELETE] | DOWNLOAD | CAL.APT INSTALL | START <website> | PASSWD | SECURITY | EXIT | QUIT"
 )
+RESERVED_ALIAS_NAMES = {
+    entry.strip().split()[0].upper() for entry in HELP_COMMANDS.split("|") if entry.strip()
+}
+RESERVED_ALIAS_NAMES.update(name.upper() for name in APP_REGISTRY)
 HELP_BOOK = (
     "HELP — show the short list of available commands.",
     "HELP_BOOK — show this detailed command guide.",
     "APPS or MENU — open the app launcher. Add apps with register_app(name, description, callback).",
     "APP <name> — launch an app by name, for example APP calculator.",
+    "ALIAS [LIST|name=command|DELETE name] — save simple command shortcuts in settings; aliases cannot call other aliases.",
+    "HISTORY [CLEAR] — review the last 40 commands in this session or clear the in-memory history; notes, URLs, and file paths are redacted.",
     "EDITOS — open the built-in Python editor for files beside the desktop OS; syntax checks and backups are automatic.",
     "SETTINGS — show saved user, theme, startup, wallpaper, and update preferences.",
     "SETTINGS THEME <name> — save cyberpunk, green, amber, plain, ocean, or violet desktop and terminal colors.",
@@ -2049,6 +2592,12 @@ HELP_BOOK = (
     "PING — send one ping with the correct Windows or Debian count option.",
     "NETINFO or IP — show addresses and routes on Debian, or Windows network configuration.",
     "WHOAMI, PWD, LS [path], UNAME, DF, FREE, PS, UPTIME — common read-only system commands.",
+    "SYSINFO — show host model, Python version, CPU count, memory, disk, battery, and system uptime.",
+    "MEMORY — show current host memory usage from the operating system.",
+    "PROCESSES — list host processes; this command is read-only and does not stop tasks.",
+    "BATTERY — show battery level and charging state when the host exposes them.",
+    "NETWORK [WIFI|SCAN] — show host network interfaces, Wi-Fi adapter state, or scan nearby networks.",
+    "CALENDAR [YYYY-MM] — show a month and browse with N, P, or Q.",
     "LINUX HELP — show the supported cross-platform system command list.",
     "APT UPDATE or APT INSTALL <package> — perform a Debian package action after password and exact-command confirmation.",
     "CALC SUDO <safe action> — re-check the CalculanatorOS password and require an exact confirmation before SHUTDOWN, REBOOT, or APT actions; no arbitrary root shell is provided.",
@@ -2059,6 +2608,10 @@ HELP_BOOK = (
     "READ.NOTES — read notes from CalculanatorOS_Files/notes.txt.",
     "MATRIX — show a short text animation.",
     "FILE TREE or TREE — show folder and file names inside CalculanatorOS_Files; links are not followed.",
+    "FILE LIST [folder] — list items inside CalculanatorOS_Files.",
+    "FILE READ <path> — view a UTF-8 text file (maximum 2 MiB) inside CalculanatorOS_Files.",
+    "FILE WRITE <path> — edit a UTF-8 text file inside CalculanatorOS_Files; .SAVE writes and .CANCEL discards.",
+    "FILE MKDIR, TOUCH, DELETE — create folders/files or delete a regular file after confirmation, only inside CalculanatorOS_Files.",
     "DOWNLOAD or CAL.APT INSTALL — confirm and download one HTTPS file (maximum 10 MB) into the Downloads folder.",
     "START <website> — open an HTTP or HTTPS website in the default browser.",
     "SECURITY — show a summary of local account and download safeguards.",
@@ -2101,6 +2654,18 @@ def main():
             break
         if not raw:
             continue
+        typed_command = raw
+        COMMAND_HISTORY.append(sanitize_history_entry(typed_command))
+        del COMMAND_HISTORY[:-100]
+        alias_parts = typed_command.split(maxsplit=1)
+        alias_name = alias_parts[0].lower()
+        if alias_name in SETTINGS.get("aliases", {}) and alias_name.upper() not in RESERVED_ALIAS_NAMES:
+            target = SETTINGS["aliases"][alias_name]
+            target_name = target.split(maxsplit=1)[0].lower()
+            if target_name in SETTINGS["aliases"]:
+                print("Shortcut chains are disabled. Edit this shortcut with ALIAS.")
+                continue
+            raw = target + (" " + alias_parts[1] if len(alias_parts) > 1 else "")
         cmd = raw.upper()
         if cmd in ("EXIT", "QUIT"):
             print("Goodbye!")
@@ -2121,6 +2686,10 @@ def main():
                 print(f"{number:02d} | {entry}")
         elif cmd in ("APPS", "MENU"):
             apps_menu()
+        elif cmd == "ALIAS" or cmd.startswith("ALIAS "):
+            alias_command(raw[5:] if len(raw) > 5 else "")
+        elif cmd == "HISTORY" or cmd.startswith("HISTORY "):
+            history_command(raw[7:] if len(raw) > 7 else "")
         elif cmd.startswith("APP "):
             launch_app(raw[4:])
         elif cmd == "APP":
@@ -2176,6 +2745,26 @@ def main():
                 print("CalculanatorOS session uptime:", round(time.monotonic() - session_started, 1), "seconds")
             else:
                 debian_command("UPTIME")
+        elif cmd in ("SYSINFO", "SYSTEM INFO", "DASHBOARD"):
+            system_dashboard_app()
+        elif cmd == "MEMORY":
+            print("Host memory:", host_system_snapshot()["memory"])
+        elif cmd in ("PROCESSES", "PROCESS"):
+            process_monitor_app()
+        elif cmd in ("BATTERY", "POWER STATUS"):
+            print("Host battery:", host_system_snapshot()["battery"])
+        elif cmd == "NETWORK" or cmd.startswith("NETWORK "):
+            action = raw[7:].strip().upper() if len(raw) > 7 else "HOST"
+            if action in ("", "HOST", "STATUS", "INTERFACES"):
+                print(host_network_snapshot())
+            elif action in ("WIFI", "WIFI STATUS"):
+                print(host_wifi_snapshot())
+            elif action in ("SCAN", "WIFI SCAN"):
+                print(host_wifi_scan())
+            else:
+                print("Usage: NETWORK [HOST|WIFI|SCAN]")
+        elif cmd == "CALENDAR" or cmd.startswith("CALENDAR "):
+            calendar_app(raw[8:].strip() if len(raw) > 8 else "")
         elif cmd == "CLEAR":
             os.system("cls" if os.name == "nt" else "clear")
         elif cmd == "CALC":
@@ -2224,14 +2813,11 @@ def main():
             except OSError as error:
                 print("Could not read notes:", error)
         elif cmd == "MATRIX":
-            print("Entering Matrix Mode...")
-            for _ in range(20):
-                print("".join(random.choice("01ABCDEFGHIJKLMNOPQRSTUVWXYZ") for _ in range(80)))
-                time.sleep(0.05)
-        elif cmd in ("FILE TREE", "TREE"):
+            matrix_mode_app()
+        elif cmd == "TREE":
             file_tree()
-        elif cmd == "FILE":
-            print("Usage: FILE TREE")
+        elif cmd == "FILE" or cmd.startswith("FILE "):
+            file_command(raw[5:].strip() if len(raw) > 4 else "")
         elif cmd in ("DOWNLOAD", "CAL.APT INSTALL"):
             download_file()
         elif cmd == "START" or cmd.startswith("START "):

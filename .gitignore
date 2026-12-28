@@ -205,6 +205,13 @@ cython_debug/
 # Temporary file for partial code execution
 tempCodeRunnerFile.py
 
+# CalculanatorOS local account, preferences, and user content
+/CalculanatorOS_users.json
+/CalculanatorOS_settings.json
+/CalculanatorOS_Files/
+CalculanatorOS-*-SOURCE.zip
+CalculanatorOS-*.zip
+
 # Ruff stuff:
 .ruff_cache/
 

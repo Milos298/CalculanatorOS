@@ -3,9 +3,11 @@
 This folder builds an **x86-64 Debian Live ISO**. After first registration,
 the PC image opens the CalculanatorOS graphical desktop. The desktop detects
 the display size, fits its layout and terminal window to that screen, and
-offers a theme and custom wallpaper picker. The command shell remains
-available from the Terminal card or by choosing `shell` as startup. A Debian
-file manager opens the `CalculanatorOS_Files` folder from the Files card.
+offers a theme and custom wallpaper picker. Use **Ctrl+Space** or **APPS** in
+the header to find Calculator, Notes, Network, System Monitor, Calendar, File
+Manager, Instruments, Personalize, Web Browser, and the OS Python Editor. The
+command shell remains available from the Terminal card or by choosing `shell`
+as startup. The internal File Manager is limited to `CalculanatorOS_Files`.
 
 The ISO is for 64-bit PCs and VirtualBox. It is separate from the MicroPython
 firmware for Raspberry Pi Pico 2 W. A Pico UF2 image cannot boot as a
@@ -62,6 +64,12 @@ settings. PNG, JPG, GIF, BMP, and WEBP images are supported when Pillow is
 installed. The desktop scales its cards and terminal window to the current
 display size.
 
+The System Monitor displays host memory, storage, battery, uptime, and a
+read-only process list. The Network Control Center reports host interfaces,
+Wi-Fi and Bluetooth status, and optional BLE scans. The Python Editor edits
+top-level CalculanatorOS `.py` files, checks syntax before saving, and creates
+a dated backup in `CalculanatorOS_Files/Backups`.
+
 The shell has `SHUTDOWN` and `REBOOT` commands with a confirmation prompt.
 `CALC SUDO` re-checks the CalculanatorOS password and requires an exact command
 confirmation for SHUTDOWN, REBOOT, APT UPDATE, or APT INSTALL. It does not
@@ -72,7 +80,7 @@ lost at shutdown unless persistence or a writable system disk is configured.
 ## Automated build in GitHub Actions
 
 The repository workflow at `.github/workflows/build-calculanatoros-iso.yml`
-builds the ISO on pushes to `main` that change the PC app or image builder, and
-can also be started manually. It uploads the ISO and checksum as a workflow
-artifact. Publish that artifact as a GitHub Release asset when ready to
-distribute a version publicly.
+builds the ISO on pushes to `main` that change the PC app, its shared modules,
+or image builder. It can also be started manually and uploads the ISO and
+checksum as a workflow artifact. Publish that artifact as a GitHub Release
+asset when ready to distribute a version publicly.

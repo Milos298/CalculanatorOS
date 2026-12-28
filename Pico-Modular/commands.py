@@ -10,7 +10,7 @@ import preferences
 
 HELP = (
     "HELP | HELP_BOOK | APPS | APP <name> | STATUS | SCREEN | SETTINGS [THEME|STARTUP] | "
-    "HARDWARE | INFO | VER | DATE | UPTIME | LED ON/OFF | WIFI [STATUS|IP|SCAN|CONNECT|DISCONNECT] | "
+    "HARDWARE | INFO | VER | DATE | UPTIME | LED ON/OFF/BLINK | WIFI [HELP|STATUS|IP|ON|OFF|SCAN|CONNECT|DISCONNECT] | "
     "BT [STATUS|SCAN] | PKG [HELP|LIST|INSTALL <name>] | NOTE [text] | READ.NOTES | CALC [expression] | "
     "FILES | STORAGE | INSTRUMENTS | MATRIX | SHUTDOWN | REBOOT | CLEAR | EXIT"
 )
@@ -32,6 +32,8 @@ HELP_BOOK = (
     "INFO, VER, VERSION — show system information and firmware version.",
     "DATE, UPTIME — show the Pico clock or time since the last restart.",
     "LED ON or LED OFF — control the onboard Pico LED.",
+    "LED BLINK [count] — blink the onboard LED 1–20 times, then leave it off.",
+    "WIFI HELP — show the Pico Wi-Fi command guide.",
     "WIFI STATUS or WIFI IP — show connection state and IP address.",
     "WIFI SCAN — list nearby Wi-Fi networks and signal strength.",
     "WIFI CONNECT [SSID] — connect without saving the Wi-Fi password.",
@@ -363,16 +365,37 @@ def run(command):
         except Exception:
             print("The timer is unavailable.")
     elif name == "LED":
-        state = arg.lower()
-        if state not in ("on", "off"):
-            print("Usage: LED ON or LED OFF")
+        led_parts = arg.lower().split()
+        action = led_parts[0] if led_parts else ""
+        if action in ("on", "off") and len(led_parts) == 1:
+            print(devices.led_set(action == "on")[1])
+        elif action == "blink" and len(led_parts) <= 2:
+            try:
+                count = int(led_parts[1]) if len(led_parts) > 1 else 3
+            except ValueError:
+                print("Usage: LED BLINK [count 1–20]")
+            else:
+                print(devices.led_blink(count)[1])
         else:
-            print(devices.led_set(state == "on")[1])
-    elif name == "WIFI" and arg.upper().split(" ", 1)[0] in ("SCAN", "CONNECT", "DISCONNECT", "STATUS", "IP"):
+            print("Usage: LED ON, LED OFF, or LED BLINK [count 1–20]")
+    elif name == "WIFI" and arg.upper().split(" ", 1)[0] in ("HELP", "ON", "OFF", "SCAN", "CONNECT", "DISCONNECT", "STATUS", "IP"):
         wifi_parts = arg.split(" ", 1)
         action = wifi_parts[0].upper()
         wifi_name = wifi_parts[1].strip() if len(wifi_parts) > 1 else ""
-        if action == "SCAN":
+        if action == "HELP":
+            print("WIFI STATUS | WIFI IP | WIFI ON | WIFI OFF | WIFI SCAN | WIFI CONNECT [SSID] | WIFI DISCONNECT")
+            print("The Wi-Fi password is requested only when connecting and is not saved.")
+        elif action in ("ON", "OFF"):
+            _, wlan = devices.wifi_interface()
+            if wlan is None:
+                print("Wi-Fi is unavailable on this board/runtime.")
+            else:
+                try:
+                    wlan.active(action == "ON")
+                    print("Wi-Fi radio enabled." if action == "ON" else "Wi-Fi radio disabled.")
+                except Exception as error:
+                    print("Could not change Wi-Fi radio state:", error)
+        elif action == "SCAN":
             rows, error = devices.wifi_scan()
             if error:
                 print("Scan failed:", error)

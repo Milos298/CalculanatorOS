@@ -48,6 +48,14 @@ if [[ ! -f "${DESKTOP_SOURCE}" ]]; then
 fi
 cp "${DESKTOP_SOURCE}" \
     "${CONFIG_DIR}/includes.chroot/etc/skel/CalculanatorOS_Desktop.py"
+for MODULE_SOURCE in host_services.py workspace_files.py; do
+    if [[ ! -f "${PACKAGE_DIR}/${MODULE_SOURCE}" ]]; then
+        echo "Could not find required PC module: ${MODULE_SOURCE}" >&2
+        exit 1
+    fi
+    cp "${PACKAGE_DIR}/${MODULE_SOURCE}" \
+        "${CONFIG_DIR}/includes.chroot/etc/skel/${MODULE_SOURCE}"
+done
 mkdir -p "${CONFIG_DIR}/includes.chroot/usr/local/bin"
 cp "${PACKAGE_DIR}/boot-image/start-desktop.sh" \
     "${CONFIG_DIR}/includes.chroot/usr/local/bin/calculanatoros-desktop"

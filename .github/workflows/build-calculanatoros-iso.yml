@@ -7,6 +7,8 @@ on:
     paths:
       - 'CalculanatorOS.py'
       - 'CalculanatorOS_Desktop.py'
+      - 'host_services.py'
+      - 'workspace_files.py'
       - 'boot-image/**'
       - '.github/workflows/build-calculanatoros-iso.yml'
 

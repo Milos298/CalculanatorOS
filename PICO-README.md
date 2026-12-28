@@ -2,6 +2,8 @@
 
 CalculanatorOS is an experimental MicroPython system shell for the Raspberry Pi Pico 2 W and Pico 2 WH. It is not desktop Linux or Windows. MicroPython provides the runtime and automatically starts `main.py` when the board boots.
 
+The Pico firmware in this source package is version **0.7.1 BETA** (build `2026-11-28`).
+
 ## Editions
 
 - `Pico-Modular`: learning edition split into modules, including `preferences.py` for saved settings. `devices.py` contains the board hardware interface.
@@ -20,11 +22,11 @@ On first boot, the system asks you to register a username and password. On later
 
 ## Commands and apps
 
-`HELP`, `HELP_BOOK`, `APPS`, `APP <name>`, `STATUS`, `SCREEN`, `SETTINGS`, `FILES`, `STORAGE`, `HARDWARE`, `INFO`, `VER`, `DATE`, `UPTIME`, `LED ON/OFF`, `WIFI STATUS/SCAN/CONNECT/DISCONNECT`, `BT STATUS/SCAN`, `PKG HELP/LIST/INSTALL`, `NOTE`, `READ.NOTES`, `CALC`, `INSTRUMENTS`, `SHUTDOWN`, `REBOOT`, `CLEAR`, `EXIT`.
+`HELP`, `HELP_BOOK`, `APPS`, `APP <name>`, `STATUS`, `SCREEN`, `SETTINGS`, `FILES`, `STORAGE`, `HARDWARE`, `INFO`, `VER`, `DATE`, `UPTIME`, `LED ON/OFF/BLINK [count]`, `WIFI HELP/STATUS/IP/ON/OFF/SCAN/CONNECT/DISCONNECT`, `BT STATUS/SCAN`, `PKG HELP/LIST/INSTALL`, `NOTE`, `READ.NOTES`, `CALC`, `INSTRUMENTS`, `SHUTDOWN`, `REBOOT`, `CLEAR`, `EXIT`.
 
 The app menu includes Calculator, Notes, Instruments, Personalize, Files, Network, and System Status. Add an app by adding a name, description, and callback to `APP_REGISTRY`.
 
-`STATUS` shows uptime, approximate RP2350 chip temperature, LED, Wi-Fi, Bluetooth LE, and flash storage. `SETTINGS THEME <green|amber|ocean|plain>` saves a text frame style; `SETTINGS STARTUP <dashboard|menu|shell>` chooses the first view after sign-in. These preferences are stored in `calculanator_settings.txt`.
+`STATUS` shows uptime, approximate RP2350 chip temperature, LED, Wi-Fi, Bluetooth LE, and flash storage. `LED BLINK [count]` blinks the onboard LED up to 20 times and always leaves it off. `WIFI ON/OFF` toggles the Wi-Fi radio; turning it off disconnects the board. `SETTINGS THEME <green|amber|ocean|plain>` saves a text frame style; `SETTINGS STARTUP <dashboard|menu|shell>` chooses the first view after sign-in. These preferences are stored in `calculanator_settings.txt`.
 
 The Pico 2 W/WH has no built-in screen. CalculanatorOS uses the USB serial console, so the board cannot set the Thonny/terminal window size or display a wallpaper. Use `SCREEN` for this note and adjust the window in your computer's serial-console app.
 

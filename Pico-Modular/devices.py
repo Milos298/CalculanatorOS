@@ -24,6 +24,31 @@ def led_state():
     except Exception as error:
         return None, "LED state is unavailable: " + str(error)
 
+def led_blink(count=3, interval_ms=250):
+    """Blink the onboard LED a bounded number of times, then leave it off."""
+    if not isinstance(count, int) or count < 1 or count > 20:
+        return False, "Blink count must be from 1 to 20."
+    try:
+        from machine import Pin
+        led = Pin("LED", Pin.OUT)
+        try:
+            for _ in range(count):
+                led.value(1)
+                if hasattr(time, "sleep_ms"):
+                    time.sleep_ms(interval_ms)
+                else:
+                    time.sleep(interval_ms / 1000)
+                led.value(0)
+                if hasattr(time, "sleep_ms"):
+                    time.sleep_ms(interval_ms)
+                else:
+                    time.sleep(interval_ms / 1000)
+        finally:
+            led.value(0)
+        return True, "Onboard LED blinked {} time(s).".format(count)
+    except Exception as error:
+        return False, "LED blink is unavailable: " + str(error)
+
 def chip_temperature_celsius():
     """Read the RP2350's internal sensor; this is chip temperature, not room temperature."""
     try:
