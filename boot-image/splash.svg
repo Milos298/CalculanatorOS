@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600">
+  <defs>
+    <linearGradient id="background" x2="1" y2="1">
+      <stop stop-color="#08111f"/>
+      <stop offset="1" stop-color="#17243a"/>
+    </linearGradient>
+    <linearGradient id="accent">
+      <stop stop-color="#16e0dc"/>
+      <stop offset="1" stop-color="#ac6bff"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" fill="none" stroke="#28415a" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <path fill="url(#background)" d="M0 0h800v600H0z"/>
+  <path fill="url(#grid)" opacity=".55" d="M0 0h800v600H0z"/>
+  <path d="M0 170h42l34-34h238M800 180h-40l-32-32H526M0 548h110l25 25h240M800 531h-91l-29 30H508" fill="none" stroke="#287f91" stroke-width="2"/>
+  <path d="M24 24h752v552H24z" fill="none" stroke="#31516a"/>
+  <path d="M24 64V24h88M688 24h88v40M24 536v40h88M688 576h88v-40" fill="none" stroke="#16e0dc" stroke-width="3"/>
+  <g transform="translate(48 48)" fill="none" stroke="url(#accent)" stroke-width="3">
+    <path d="M30 0l26 15v30L30 60 4 45V15z"/>
+    <path d="M40 19H23l-9 11 9 11h17M25 25h15M25 35h15"/>
+  </g>
+  <text x="126" y="77" fill="#ecf8ff" font-family="DejaVu Sans, sans-serif" font-size="32" font-weight="bold">CalculanatorOS</text>
+  <path d="M128 94h390" stroke="url(#accent)" stroke-width="3"/>
+  <text x="128" y="118" fill="#7cd8e4" font-family="DejaVu Sans, sans-serif" font-size="13" letter-spacing="3">LIVE SYSTEM</text>
+  <path d="M44 186h712M44 520h712" stroke="#31516a"/>
+  <text x="46" y="553" fill="#89a9bd" font-family="DejaVu Sans, sans-serif" font-size="12">CALCULANATOROS / AMD64</text>
+</svg>
