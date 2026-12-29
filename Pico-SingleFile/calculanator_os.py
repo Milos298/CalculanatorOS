@@ -864,7 +864,8 @@ def main():
             if not run(input("calc> ")):
                 break
         except KeyboardInterrupt:
-            print("\nInterrupted. Type HELP or EXIT.")
+            print("\nCalculanatorOS stopped.")
+            return
         except Exception as error:
             print("Command error:", error)
 

@@ -1929,7 +1929,7 @@ def start_url(value):
         if text_browser:
             print("Opening in the text browser. Press q to return.")
             try:
-                result = subprocess.run([text_browser, value], check=False, timeout=300)
+                result = subprocess.run([text_browser, value], check=False)
                 if result.returncode:
                     print("Text browser exited with code", result.returncode)
             except (OSError, subprocess.TimeoutExpired) as error:
@@ -2034,7 +2034,7 @@ def _run_apt_action(action, package=""):
     if os.name != "nt" and sudo:
         print("If sudo asks for a password, enter the Debian account password, not the app password.")
     try:
-        result = subprocess.run(command, check=False, timeout=900)
+        result = subprocess.run(command, check=False)
         if result.returncode:
             print("APT failed with exit code", result.returncode, "or was cancelled.")
         else:

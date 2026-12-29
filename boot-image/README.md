@@ -1,5 +1,16 @@
 # Building the CalculanatorOS VirtualBox/PC image
 
+The desktop launcher appends its startup output to
+`~/CalculanatorOS_Files/boot.log`. This log covers desktop startup, while
+kernel messages remain in the Debian system journal.
+
+The live ISO is read-only. Files created during a live session disappear after
+shutdown unless the session has a separately configured Debian Live persistence
+volume. VirtualBox can provide a separate virtual disk for that purpose.
+
+The ISO uses the Czech keyboard layout and includes Firefox ESR. The build
+workflow runs calculator tests before creating the image.
+
 This folder builds an **x86-64 Debian Live ISO**. After first registration,
 the PC image opens the CalculanatorOS graphical desktop. The desktop detects
 the display size, fits its layout and terminal window to that screen, and
