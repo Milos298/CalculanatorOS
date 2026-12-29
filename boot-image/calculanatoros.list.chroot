@@ -11,6 +11,10 @@ fonts-dejavu-core
 iproute2
 iputils-ping
 less
+linux-image-amd64
+live-boot
+live-config
+initramfs-tools
 locales
 lynx
 nano

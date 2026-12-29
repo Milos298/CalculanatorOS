@@ -24,7 +24,23 @@ if [[ ! -f "${APP_SOURCE}" ]]; then
     exit 1
 fi
 
+if [[ -n "${CALCULANATOR_CACHE_DIR:-}" ]]; then
+    cache_path=$(realpath -m "$CALCULANATOR_CACHE_DIR")
+    build_path=$(realpath -m "$BUILD_DIR")
+    if [[ "$cache_path" == "$build_path" || "$cache_path" == "$build_path/"* ]]; then
+        echo "The reusable cache must be outside the build directory." >&2
+        exit 1
+    fi
+fi
 rm -rf "${BUILD_DIR}"
+if [[ -n "${CALCULANATOR_CACHE_DIR:-}" ]]; then
+    if [[ ! -d "$CALCULANATOR_CACHE_DIR" ]]; then
+        echo "Build cache directory does not exist: $CALCULANATOR_CACHE_DIR" >&2
+        exit 1
+    fi
+    mkdir -p "$BUILD_DIR"
+    cp -a "$CALCULANATOR_CACHE_DIR" "$BUILD_DIR/cache"
+fi
 mkdir -p \
     "${CONFIG_DIR}/archives" \
     "${CONFIG_DIR}/package-lists" \
@@ -75,6 +91,10 @@ sed -i 's/\r$//' \
     "${CONFIG_DIR}/includes.chroot/etc/systemd/system/getty@tty1.service.d/autologin.conf"
 
 cd "${BUILD_DIR}"
+build_options=()
+if [[ "${CALCULANATOR_WSL:-0}" == 1 ]]; then
+    build_options+=(--build-with-chroot false)
+fi
 lb config \
     --mode debian \
     --distribution trixie \
@@ -87,7 +107,8 @@ lb config \
     --mirror-binary "https://deb.debian.org/debian/" \
     --iso-application "CalculanatorOS Live" \
     --iso-volume "CALCULANATOROS" \
-    --bootappend-live "boot=live components username=calculanator hostname=calculanatoros locales=en_US.UTF-8 keyboard-layouts=cz"
+    "${build_options[@]}" \
+    --bootappend-live "boot=live components persistence username=calculanator hostname=calculanatoros locales=en_US.UTF-8 keyboard-layouts=cz"
 
 mkdir -p config/bootloaders
 cp "${PACKAGE_DIR}/boot-image/splash.svg" config/bootloaders/splash.svg

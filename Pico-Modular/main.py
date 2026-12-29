@@ -2,6 +2,7 @@
 import config
 import commands
 import account
+import lab_tools
 
 def main():
     commands.show_banner()
@@ -20,6 +21,7 @@ def main():
             if not commands.run(command):
                 break
         except KeyboardInterrupt:
+            lab_tools.pwm_stop()
             print("\nCalculanatorOS stopped.")
             return
         except Exception as error:

@@ -33,6 +33,29 @@ sudo apt update
 sudo apt install live-build debootstrap debian-archive-keyring xorriso squashfs-tools isolinux syslinux-common grub-pc-bin grub-efi-amd64-bin mtools dosfstools
 ```
 
+### Windows and WSL
+
+Install the same tools inside Debian WSL, along with `dctrl-tools`,
+`librsvg2-bin`, `grub-efi-ia32-bin` and `e2fsprogs`. From PowerShell in the project folder run
+`./boot-image/build-wsl.ps1`. The wrapper stages the build under
+`/var/tmp` in Debian and copies the ISO and checksum into `dist`.
+WSL environments differ in how device mounts work. If the build fails, retain
+the printed staging directory and its build output for diagnosis.
+To reuse a live-build cache, set `CALCULANATOR_CACHE_DIR` in the Debian
+environment to an existing cache directory outside the new build directory.
+The wrapper writes timestamped ISO names so earlier images remain available.
+
+### Optional persistence disk
+
+The ISO looks for a separate ext4 volume labelled `persistence` containing
+`persistence.conf`. In Debian, create a **new** image with
+`bash boot-image/create-persistence.sh /var/tmp/calculanator-persistence.img`.
+Copy it to Windows and use VirtualBox's virtual media tools to convert the
+raw image to VDI. Attach that VDI as an additional disk while the VM is off.
+Keep the ISO attached as the optical drive. The disk is optional and its
+contents persist across live sessions. The script refuses to overwrite an
+existing image.
+
 From the root of the downloaded CalculanatorOS source tree, build the image:
 
 ```sh

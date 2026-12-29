@@ -523,6 +523,16 @@ def save_settings():
             os.remove(temp_path)
 
 
+def boot_log_text():
+    path = os.path.join(FILES_DIR, "boot.log")
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as file:
+            from collections import deque
+            return "".join(deque(file, maxlen=200)) or "The boot log is empty."
+    except OSError:
+        return "No desktop startup log is available at " + path
+
+
 def settings_command(argument=""):
     load_settings()
     parts = argument.strip().split(maxsplit=1)
@@ -2669,6 +2679,7 @@ HELP_BOOK = (
     "PING — send one ping with the correct Windows or Debian count option.",
     "NETINFO or IP — show addresses and routes on Debian, or Windows network configuration.",
     "WHOAMI, PWD, LS [path], UNAME, DF, FREE, PS, UPTIME — common read-only system commands.",
+    "BOOTLOG — show the last 200 lines of the desktop startup log.",
     "SYSINFO — show host model, Python version, CPU count, memory, disk, battery, and system uptime.",
     "MEMORY — show current host memory usage from the operating system.",
     "PROCESSES — list host processes; this command is read-only and does not stop tasks.",
@@ -2823,6 +2834,8 @@ def main():
                     print("CalculanatorOS session uptime:", round(time.monotonic() - session_started, 1), "seconds")
                 else:
                     debian_command("UPTIME")
+            elif cmd == "BOOTLOG":
+                print(boot_log_text())
             elif cmd in ("SYSINFO", "SYSTEM INFO", "DASHBOARD"):
                 system_dashboard_app()
             elif cmd == "MEMORY":

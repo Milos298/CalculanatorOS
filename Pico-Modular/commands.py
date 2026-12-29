@@ -18,6 +18,11 @@ LED_STATE = False
 PREFERENCES = preferences.load()
 FRAME_CHARS = {"green": "#", "amber": "=", "ocean": "~", "plain": "-"}
 HELP_BOOK = (
+    "ADC <26|27|28> — read an analog input in volts.",
+    "PWM ON <gpio> <Hz> <percent> | PWM OFF — start or stop PWM output.",
+    "I2C [bus sda scl] — list addresses on the local I2C bus.",
+    "OLED <text> — show text on an SSD1306 128x64 display using GPIO 0/1.",
+    "TIME SYNC — synchronize the RTC to UTC when Wi-Fi is connected.",
     "HELP — show the short command list.",
     "HELP_BOOK — show these numbered command descriptions.",
     "APPS — open the app launcher; add apps in APP_REGISTRY.",
@@ -316,10 +321,15 @@ def run(command):
     arg = parts[1].strip() if len(parts) > 1 else ""
     if not name:
         return True
+    import lab_tools
+    lab_tools.sync_clock()
     if name in ("EXIT", "QUIT"):
+        lab_tools.pwm_stop()
         print("The shell is closing. The Pico will remain powered on.")
         return False
-    if name == "HELP":
+    if name in ("ADC", "PWM", "I2C", "OLED", "TIME"):
+        lab_tools.run_lab(name, arg)
+    elif name == "HELP":
         print("Commands:", HELP)
     elif name == "HELP_BOOK":
         print("=== CALCULANATOROS HELP BOOK ===")

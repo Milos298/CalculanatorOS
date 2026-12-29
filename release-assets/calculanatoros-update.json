@@ -3,20 +3,20 @@
   "version": "0.8.0 BETA",
   "build": "2026.11.28",
   "url": "https://github.com/Milos298/CalculanatorOS/releases/latest/download/CalculanatorOS.py",
-  "sha256": "78616bd2d297d197f650b900cd696c75b7da3b8ac481bfb26ee797b8319fed75",
-  "size": 135386,
+  "sha256": "64ecfb63cffe083cace1203f32bc930528bc6ae1215570dfcce4b06af39723ef",
+  "size": 135903,
   "files": [
     {
       "name": "CalculanatorOS.py",
       "url": "https://github.com/Milos298/CalculanatorOS/releases/latest/download/CalculanatorOS.py",
-      "sha256": "78616bd2d297d197f650b900cd696c75b7da3b8ac481bfb26ee797b8319fed75",
-      "size": 135386
+      "sha256": "64ecfb63cffe083cace1203f32bc930528bc6ae1215570dfcce4b06af39723ef",
+      "size": 135903
     },
     {
       "name": "CalculanatorOS_Desktop.py",
       "url": "https://github.com/Milos298/CalculanatorOS/releases/latest/download/CalculanatorOS_Desktop.py",
-      "sha256": "7f9603dfa0300bce81715d468e77f0c4e63a4bc97770913c187efd8776cdc243",
-      "size": 70018
+      "sha256": "5fc0b65a31d574c9e225295267e7e757f1ffa95e6d4412f01ff90ad792ac298e",
+      "size": 72314
     },
     {
       "name": "host_services.py",

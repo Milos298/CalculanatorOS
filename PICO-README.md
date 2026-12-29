@@ -2,7 +2,7 @@
 
 CalculanatorOS is an experimental MicroPython system shell for the Raspberry Pi Pico 2 W and Pico 2 WH. It is not desktop Linux or Windows. MicroPython provides the runtime and automatically starts `main.py` when the board boots.
 
-The Pico firmware in this source package is version **0.7.1 BETA** (build `2026-11-28`).
+The Pico firmware in this source package is version **0.8.0 BETA** (build `2026-11-28`).
 
 ## Editions
 
@@ -31,6 +31,23 @@ The app menu includes Calculator, Notes, Instruments, Personalize, Files, Networ
 The Pico 2 W/WH has no built-in screen. CalculanatorOS uses the USB serial console, so the board cannot set the Thonny/terminal window size or display a wallpaper. Use `SCREEN` for this note and adjust the window in your computer's serial-console app.
 
 Notes and installed packages are stored in internal flash. A note is limited to 512 characters. The Wi-Fi password is requested when connecting but is not saved. `BT SCAN` searches for Bluetooth Low Energy (BLE) devices; it does not pair with them. `PKG INSTALL name` uses MicroPython `mip`, asks for confirmation, requires Wi-Fi, and downloads third-party code to the board. Install only packages you trust. The instrument panel reads the RP2350 internal chip sensor; it reports approximate chip temperature, not room temperature.
+
+## Electronics lab
+
+- `ADC 26` reads GPIO 26 using the nominal 3.3 V reference. GPIO 27 and 28
+  are also available. Never connect more than 3.3 V or a negative voltage.
+- `PWM ON 15 1000 50` generates 1 kHz at 50% duty on GPIO 15.
+  `PWM OFF` stops the output. Use an appropriate resistor with an LED.
+- `I2C` lists addresses on bus 0, SDA GPIO 0 and SCL GPIO 1.
+  `I2C 1 2 3` selects bus 1 instead.
+- `OLED Hello` writes to an SSD1306 128×64 I2C display at address 0x3C
+  on GPIO 0/1. Use 3.3 V power and check the display's pin labels.
+- After Wi-Fi connects, the next command attempts to synchronize the RTC to
+  UTC. `TIME SYNC` requests another attempt explicitly.
+
+GPIO numbers refer to the board's GP labels. These tools require a Pico
+running MicroPython and suitable connected components. Hardware behavior
+has not been verified on a physical board.
 
 ## Power and limitations
 

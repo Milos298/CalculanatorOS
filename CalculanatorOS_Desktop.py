@@ -69,6 +69,19 @@ import math
 
 class Electronics:
     @staticmethod
+    def resistor_bands(first, second, multiplier, tolerance):
+        colors = ("black", "brown", "red", "orange", "yellow",
+                  "green", "blue", "violet", "gray", "white")
+        multipliers = {name: 10 ** index for index, name in enumerate(colors)}
+        multipliers.update(gold=0.1, silver=0.01)
+        if first.lower() not in colors[1:] or second.lower() not in colors:
+            raise ValueError("Choose valid digit colors.")
+        if multiplier.lower() not in multipliers:
+            raise ValueError("Choose a valid multiplier color.")
+        if tolerance.lower() not in ("brown", "red", "green", "blue", "violet", "gray", "gold", "silver"):
+            raise ValueError("Choose a valid tolerance color.")
+        return (10 * colors.index(first.lower()) + colors.index(second.lower())) * multipliers[multiplier.lower()]
+
     @staticmethod
     def positive(value, name):
         value = float(str(value).replace(",", "."))
@@ -143,6 +156,7 @@ class Desktop:
             ("terminal", "Terminal", "Open the CalculanatorOS command shell.", self.open_terminal),
             ("calculator", "Calculator", "Solve expressions with the safe OS parser.", self.open_calculator),
             ("electronics", "Electronics", "Calculate resistance, voltage dividers and RC timing.", self.open_electronics),
+            ("bootlog", "Boot Log", "Read the desktop startup log.", self.open_boot_log),
             ("notes", "Notes", "Read and save local notes.", self.open_notes),
             ("network", "Network Control Center", "Inspect Wi-Fi, Bluetooth, and interfaces.", self.open_network),
             ("monitor", "System Monitor", "View host memory, storage, battery, and processes.", self.open_system_monitor),
@@ -684,6 +698,29 @@ class Desktop:
             listing.selection_set(0)
             load_selected()
 
+    def open_boot_log(self):
+        window = self.make_window("Desktop startup log", 720, 460)
+        view = tk.Text(window, bg="#0a111b", fg="#edf2f8", wrap="word",
+                       font=("Consolas" if os.name == "nt" else "DejaVu Sans Mono", 10))
+        view.pack(fill="both", expand=True, padx=16, pady=12)
+
+        def refresh():
+            path = os.path.join(BASE_DIR, "CalculanatorOS_Files", "boot.log")
+            try:
+                from collections import deque
+                with open(path, encoding="utf-8", errors="replace") as file:
+                    contents = "".join(deque(file, maxlen=200))
+            except OSError:
+                contents = "No desktop startup log is available at " + path
+            view.configure(state="normal")
+            view.delete("1.0", "end")
+            view.insert("1.0", contents)
+            view.configure(state="disabled")
+            view.see("end")
+
+        self.button(window, "REFRESH", refresh).pack(anchor="e", padx=16, pady=(0, 12))
+        refresh()
+
     def open_system_monitor(self):
         window = self.make_window("System Monitor", 760, 560)
         top = tk.Frame(window, bg="#101a28")
@@ -938,6 +975,7 @@ class Desktop:
             "Voltage divider": (electronics.voltage_divider, ("Voltage (V)", "R1 (Ω)", "R2 (Ω)"), "V"),
             "LED resistor": (electronics.led_resistor, ("Supply (V)", "Forward voltage (V)", "Current (A)"), "Ω"),
             "RC time": (electronics.rc_time, ("Resistance (Ω)", "Capacitance (F)"), "s"),
+            "Resistor colors": (electronics.resistor_bands, ("First digit", "Second digit", "Multiplier", "Tolerance"), "Ω"),
         }
         selected = tk.StringVar(value="Ohm's law")
         tk.OptionMenu(window, selected, *choices).pack(anchor="w", padx=22, pady=12)
@@ -951,10 +989,11 @@ class Desktop:
             for child in fields.winfo_children():
                 child.destroy()
             entries.clear()
-            for label in choices[selected.get()][1]:
+            defaults = ("brown", "black", "red", "gold") if selected.get() == "Resistor colors" else ()
+            for index, label in enumerate(choices[selected.get()][1]):
                 tk.Label(fields, text=label, bg="#101a28", fg="#dce7f5").pack(anchor="w")
                 entry = tk.Entry(fields)
-                entry.insert(0, "1")
+                entry.insert(0, defaults[index] if defaults else "1")
                 entry.pack(fill="x", pady=3)
                 entries.append(entry)
             result.configure(text="")
