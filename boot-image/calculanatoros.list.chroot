@@ -6,6 +6,7 @@ firmware-atheros
 firmware-brcm80211
 firmware-iwlwifi
 firmware-realtek
+firefox-esr
 fonts-dejavu-core
 iproute2
 iputils-ping

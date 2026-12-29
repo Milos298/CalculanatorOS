@@ -1,7 +1,12 @@
 #!/bin/sh
 
+log_dir="$HOME/CalculanatorOS_Files"
+mkdir -p "$log_dir"
+exec >> "$log_dir/boot.log" 2>&1
+echo "=== CalculanatorOS desktop startup: $(date -Iseconds) ==="
+
 # startx runs this client in the active text-console session.
-openbox-session >/tmp/calculanatoros-openbox.log 2>&1 &
+openbox-session &
 window_manager_pid=$!
 python3 "$HOME/CalculanatorOS_Desktop.py"
 desktop_status=$?

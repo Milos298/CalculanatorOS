@@ -41,7 +41,10 @@ def load_settings():
         return {}
 
 
-def save_settings(settings):
+def save_settings(settings, changed_keys):
+    latest = load_settings()
+    for key in changed_keys:
+        latest[key] = settings[key]
     os.makedirs(BASE_DIR, exist_ok=True)
     temporary = None
     try:
@@ -49,7 +52,7 @@ def save_settings(settings):
                                          prefix=".calculanator-desktop-", suffix=".tmp",
                                          delete=False) as file:
             temporary = file.name
-            json.dump(settings, file, indent=2)
+            json.dump(latest, file, indent=2)
             file.flush()
             os.fsync(file.fileno())
         if os.name != "nt":
@@ -59,6 +62,44 @@ def save_settings(settings):
     finally:
         if temporary and os.path.exists(temporary):
             os.remove(temporary)
+
+
+import math
+
+
+class Electronics:
+    @staticmethod
+    @staticmethod
+    def positive(value, name):
+        value = float(str(value).replace(",", "."))
+        if not math.isfinite(value) or value <= 0:
+            raise ValueError(name + " must be a positive finite number.")
+        return value
+
+
+    @staticmethod
+    def ohms_law(volts, amps):
+        return Electronics.positive(volts, "Voltage") / Electronics.positive(amps, "Current")
+
+
+    @staticmethod
+    def voltage_divider(volts, r1, r2):
+        volts = Electronics.positive(volts, "Voltage")
+        r1, r2 = Electronics.positive(r1, "R1"), Electronics.positive(r2, "R2")
+        return volts * r2 / (r1 + r2)
+
+
+    @staticmethod
+    def led_resistor(supply, forward, amps):
+        supply, forward = Electronics.positive(supply, "Supply"), Electronics.positive(forward, "Forward voltage")
+        if supply <= forward:
+            raise ValueError("Supply must exceed the LED forward voltage.")
+        return (supply - forward) / Electronics.positive(amps, "Current")
+
+
+    @staticmethod
+    def rc_time(resistance, capacitance):
+        return Electronics.positive(resistance, "Resistance") * Electronics.positive(capacitance, "Capacitance")
 
 
 class Desktop:
@@ -101,6 +142,7 @@ class Desktop:
         self.app_registry = [
             ("terminal", "Terminal", "Open the CalculanatorOS command shell.", self.open_terminal),
             ("calculator", "Calculator", "Solve expressions with the safe OS parser.", self.open_calculator),
+            ("electronics", "Electronics", "Calculate resistance, voltage dividers and RC timing.", self.open_electronics),
             ("notes", "Notes", "Read and save local notes.", self.open_notes),
             ("network", "Network Control Center", "Inspect Wi-Fi, Bluetooth, and interfaces.", self.open_network),
             ("monitor", "System Monitor", "View host memory, storage, battery, and processes.", self.open_system_monitor),
@@ -192,9 +234,9 @@ class Desktop:
         self.canvas.create_rectangle(0, 0, width, 74 * scale, fill="#07111d", stipple="gray25", outline="")
         self.canvas.create_text(36 * scale, 36 * scale, anchor="w", text="CALCULANATOROS",
                                 fill="#f4f7fb", font=(self.font_family, int(16 * scale), "bold"))
-        self.canvas.create_text(226 * scale, 38 * scale, anchor="w", text="DESKTOP  /  PC EDITION",
+        self.canvas.create_text(285 * scale, 38 * scale, anchor="w", text="DESKTOP  /  PC EDITION",
                                 fill="#a7b5c7", font=(self.font_family, int(9 * scale), "bold"))
-        self.canvas.create_text(410 * scale, 38 * scale, anchor="w", text="⌕  APPS",
+        self.canvas.create_text(465 * scale, 38 * scale, anchor="w", text="⌕  APPS",
                                 fill=self.palette["accent"], font=(self.font_family, int(9 * scale), "bold"),
                                 tags=("app-launcher",))
         self.canvas.tag_bind("app-launcher", "<Button-1>", lambda _event: self.open_launcher())
@@ -843,7 +885,7 @@ class Desktop:
         return module
 
     def open_calculator(self):
-        window = self.make_window("Calculator", 440, 300)
+        window = self.make_window("Calculator", 560, 480)
         tk.Label(window, text="CALCULATOR", bg="#101a28", fg=self.palette["accent"],
                  font=(self.font_family, 11, "bold")).pack(anchor="w", padx=22, pady=(20, 8))
         expression = tk.StringVar()
@@ -854,16 +896,79 @@ class Desktop:
                           fg="#c0ccda", font=(self.font_family, 11))
         result.pack(anchor="w", padx=22, pady=16)
 
+        history = []
+
         def calculate(_event=None):
             try:
-                result.configure(text="= " + str(self._load_cli_calculator()(expression.get())))
+                value = self._load_cli_calculator()(expression.get())
+                history.append((expression.get(), value))
+                result.configure(text="= " + str(value))
             except Exception as error:
                 result.configure(text="Check the expression: " + str(error))
             return "break"
 
-        self.button(window, "CALCULATE", calculate, accent=True).pack(anchor="e", padx=22, pady=10)
+        keypad = tk.Frame(window, bg="#101a28")
+        keypad.pack(fill="both", expand=True, padx=22, pady=8)
+        for index, key in enumerate(("7", "8", "9", "/", "(", ")", "4", "5", "6", "*",
+                                     "sqrt(", "pi", "1", "2", "3", "-", "^", "C",
+                                     "0", ".", "+", "=", "sin(", "cos(")):
+            def press(value=key):
+                if value == "=":
+                    calculate()
+                elif value == "C":
+                    expression.set("")
+                else:
+                    entry.insert(tk.INSERT, value)
+                    entry.focus_set()
+            self.button(keypad, key, press, accent=key == "=").grid(
+                row=index // 6, column=index % 6, sticky="nsew", padx=2, pady=2)
+        for column in range(6):
+            keypad.columnconfigure(column, weight=1)
+        self.button(window, "HISTORY", lambda: messagebox.showinfo(
+            "Calculator history", "\n".join(f"{e} = {v}" for e, v in history[-20:]) or "No results yet.",
+            parent=window)).pack(anchor="e", padx=22, pady=4)
         entry.bind("<Return>", calculate)
         entry.focus_set()
+
+    def open_electronics(self):
+        electronics = Electronics
+        window = self.make_window("Electronics calculator", 560, 420)
+        choices = {
+            "Ohm's law": (electronics.ohms_law, ("Voltage (V)", "Current (A)"), "Ω"),
+            "Voltage divider": (electronics.voltage_divider, ("Voltage (V)", "R1 (Ω)", "R2 (Ω)"), "V"),
+            "LED resistor": (electronics.led_resistor, ("Supply (V)", "Forward voltage (V)", "Current (A)"), "Ω"),
+            "RC time": (electronics.rc_time, ("Resistance (Ω)", "Capacitance (F)"), "s"),
+        }
+        selected = tk.StringVar(value="Ohm's law")
+        tk.OptionMenu(window, selected, *choices).pack(anchor="w", padx=22, pady=12)
+        fields = tk.Frame(window, bg="#101a28")
+        fields.pack(fill="x", padx=22)
+        result = tk.Label(window, bg="#101a28", fg=self.palette["accent"], font=(self.font_family, 13))
+        result.pack(anchor="w", padx=22, pady=12)
+        entries = []
+
+        def refresh(*_args):
+            for child in fields.winfo_children():
+                child.destroy()
+            entries.clear()
+            for label in choices[selected.get()][1]:
+                tk.Label(fields, text=label, bg="#101a28", fg="#dce7f5").pack(anchor="w")
+                entry = tk.Entry(fields)
+                entry.insert(0, "1")
+                entry.pack(fill="x", pady=3)
+                entries.append(entry)
+            result.configure(text="")
+
+        def compute():
+            function, _labels, unit = choices[selected.get()]
+            try:
+                result.configure(text=f"{function(*(entry.get() for entry in entries)):.6g} {unit}")
+            except (ValueError, OverflowError) as error:
+                result.configure(text=str(error))
+
+        selected.trace_add("write", refresh)
+        refresh()
+        self.button(window, "CALCULATE", compute, accent=True).pack(anchor="e", padx=22, pady=8)
 
     def open_notes(self):
         window = self.make_window("Notes", 720, 520)
@@ -872,24 +977,54 @@ class Desktop:
         text = tk.Text(window, bg="#0a111b", fg="#edf2f8", insertbackground="#edf2f8",
                        relief="flat", wrap="word", font=(self.font_family, 11), padx=12, pady=12)
         text.pack(fill="both", expand=True, padx=20, pady=8)
+        original = ""
         try:
             with open(NOTES_PATH, "r", encoding="utf-8") as file:
-                text.insert("1.0", file.read())
+                original = file.read()
+                text.insert("1.0", original)
         except FileNotFoundError:
             pass
         except OSError as error:
             messagebox.showwarning("Notes", "Could not read notes:\n" + str(error), parent=window)
 
         def save_notes():
+            nonlocal original
             os.makedirs(os.path.dirname(NOTES_PATH), exist_ok=True)
             try:
+                try:
+                    with open(NOTES_PATH, "r", encoding="utf-8") as file:
+                        current = file.read()
+                except FileNotFoundError:
+                    current = ""
+                edited = text.get("1.0", "end-1c")
+                if current != original:
+                    if current.startswith(original):
+                        edited += current[len(original):]
+                    elif not messagebox.askyesno("Notes changed", "Notes changed elsewhere. Replace them with this version?", parent=window):
+                        return
                 with open(NOTES_PATH, "w", encoding="utf-8") as file:
-                    file.write(text.get("1.0", "end-1c"))
+                    file.write(edited)
+                original = edited
+                text.delete("1.0", "end")
+                text.insert("1.0", edited)
                 messagebox.showinfo("Notes", "Notes saved in CalculanatorOS_Files.", parent=window)
             except OSError as error:
                 messagebox.showerror("Notes", "Could not save notes:\n" + str(error), parent=window)
 
         self.button(window, "SAVE NOTES", save_notes, accent=True).pack(anchor="e", padx=20, pady=(4, 16))
+
+        def close_notes():
+            if text.get("1.0", "end-1c") != original:
+                answer = messagebox.askyesnocancel("Notes", "Save changes before closing?", parent=window)
+                if answer is None:
+                    return
+                if answer:
+                    save_notes()
+                    if text.get("1.0", "end-1c") != original:
+                        return
+            window.destroy()
+
+        window.protocol("WM_DELETE_WINDOW", close_notes)
 
     def open_settings(self):
         window = self.make_window("Desktop settings", 560, 440)
@@ -957,7 +1092,7 @@ class Desktop:
                 previous = self.settings.get("wallpaper", "")
                 self.settings["wallpaper"] = os.path.abspath(path)
                 try:
-                    save_settings(self.settings)
+                    save_settings(self.settings, ("wallpaper",))
                 except OSError:
                     self.settings["wallpaper"] = previous
                     raise
@@ -970,7 +1105,7 @@ class Desktop:
             previous = self.settings.get("wallpaper", "")
             self.settings["wallpaper"] = ""
             try:
-                save_settings(self.settings)
+                save_settings(self.settings, ("wallpaper",))
                 wallpaper_label.configure(text="CalculanatorOS default wallpaper")
                 self.draw()
             except OSError as error:
@@ -1023,7 +1158,7 @@ class Desktop:
         self.settings["theme"] = theme
         self.palette = PALETTES[theme]
         try:
-            save_settings(self.settings)
+            save_settings(self.settings, ("theme",))
         except OSError as error:
             self.theme = previous
             self.settings["theme"] = previous
@@ -1042,7 +1177,7 @@ class Desktop:
         previous = self.settings.get("startup", "desktop")
         self.settings["startup"] = mode
         try:
-            save_settings(self.settings)
+            save_settings(self.settings, ("startup",))
             messagebox.showinfo("Startup", "Startup view set to " + mode.title() + ". It applies after the next sign-in.", parent=self.root)
         except OSError as error:
             self.settings["startup"] = previous

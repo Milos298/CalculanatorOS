@@ -137,7 +137,7 @@ def cyberpunk_banner():
     reset = "\033[0m" if COLOR_ENABLED else ""
     print(cyan + border + reset)
     print(cyan + "|" + reset + " CALCULANATOROS :: CYBERPUNK ".center(width - 2) + cyan + "|" + reset)
-    print(magenta + "|" + reset + " PC ISO / DESKTOP / PICO 2 W ".center(width - 2) + magenta + "|" + reset)
+    print(magenta + "|" + reset + " PC ISO / DESKTOP ".center(width - 2) + magenta + "|" + reset)
     print(cyan + border + reset)
     print(magenta + "[ NEON TERMINAL ]" + reset, "| VERSION =", VERSION, "| BUILD =", BUILD)
 
@@ -312,55 +312,51 @@ def change_password(account_file=ACCOUNT_FILE):
     return True
 
 
+
+
+"""Arithmetic shared by the PC and MicroPython editions. Angles use radians."""
+import math
+
+
 class CalculatorParser:
-    """Evaluate + - * / and parentheses without executing Python code."""
     def __init__(self, expression):
-        self.text = expression.replace(" ", "")
+        if not isinstance(expression, str) or not expression.strip():
+            raise ValueError("Enter a mathematical expression.")
+        if len(expression) > 256:
+            raise ValueError("Expression is too long (maximum 256 characters).")
+        # Preserve whitespace as a separator so '2 3' cannot become '23'.
+        self.text = expression.lower().replace(",", ".")
         self.pos = 0
+        self.depth = 0
 
     def peek(self):
+        while self.pos < len(self.text) and self.text[self.pos].isspace():
+            self.pos += 1
         return self.text[self.pos] if self.pos < len(self.text) else ""
 
-    def take(self):
-        char = self.peek()
-        if not char:
-            raise ValueError("Expression is incomplete.")
-        self.pos += 1
-        return char
+    def consume(self, char):
+        if self.peek() == char:
+            self.pos += 1
+            return True
+        return False
 
-    def factor(self):
-        if self.peek() == "+":
-            self.take()
-            return self.factor()
-        if self.peek() == "-":
-            self.take()
-            return -self.factor()
-        if self.peek() == "(":
-            self.take()
-            value = self.expression()
-            if self.take() != ")":
-                raise ValueError("Missing closing parenthesis.")
-            return value
-        start = self.pos
-        dot_seen = False
-        while self.pos < len(self.text):
-            char = self.text[self.pos]
-            if char.isdigit():
-                self.pos += 1
-            elif char == "." and not dot_seen:
-                dot_seen = True
-                self.pos += 1
-            else:
-                break
-        if start == self.pos:
-            raise ValueError("Expected a number.")
-        return float(self.text[start:self.pos])
+    def expression(self):
+        value = self.term()
+        while self.peek() in ("+", "-"):
+            op = self.peek()
+            self.pos += 1
+            right = self.term()
+            value = value + right if op == "+" else value - right
+        return value
 
     def term(self):
-        value = self.factor()
-        while self.peek() in ("*", "/"):
-            op = self.take()
-            right = self.factor()
+        value = self.unary()
+        while True:
+            op = self.peek()
+            if op not in ("*", "/") or self.text[self.pos:self.pos + 2] == "**":
+                break
+            self.pos += 1
+            right = self.unary()
             if op == "/":
                 if right == 0:
                     raise ValueError("Division by zero is not allowed.")
@@ -369,27 +365,106 @@ class CalculatorParser:
                 value *= right
         return value
 
-    def expression(self):
-        value = self.term()
+    def unary(self):
+        sign = 1
         while self.peek() in ("+", "-"):
-            op = self.take()
-            right = self.term()
-            value = value + right if op == "+" else value - right
-        return value
+            if self.peek() == "-":
+                sign = -sign
+            self.pos += 1
+        return sign * self.power()
+
+    def power(self):
+        value = self.atom()
+        self.peek()
+        if self.text[self.pos:self.pos + 2] == "**":
+            self.pos += 2
+        elif self.consume("^"):
+            pass
+        else:
+            return value
+        exponent = self.nested_unary()
+        if abs(exponent) > 100:
+            raise ValueError("Exponent must be between -100 and 100.")
+        try:
+            result = value ** exponent
+            if isinstance(result, complex):
+                raise ValueError("Complex results are not supported.")
+            return result
+        except (OverflowError, ZeroDivisionError):
+            raise ValueError("Power is outside the supported range.")
+
+    def nested_unary(self):
+        self.depth += 1
+        if self.depth > 24:
+            raise ValueError("Expression is nested too deeply.")
+        try:
+            return self.unary()
+        finally:
+            self.depth -= 1
+
+    def atom(self):
+        if self.consume("("):
+            self.depth += 1
+            if self.depth > 24:
+                raise ValueError("Expression is nested too deeply.")
+            try:
+                value = self.expression()
+                if not self.consume(")"):
+                    raise ValueError("Missing closing parenthesis.")
+                return value
+            finally:
+                self.depth -= 1
+        char = self.peek()
+        start = self.pos
+        if char.isalpha():
+            while self.pos < len(self.text) and self.text[self.pos].isalpha():
+                self.pos += 1
+            name = self.text[start:self.pos]
+            if name == "pi":
+                return math.pi
+            functions = {"sqrt": math.sqrt, "sin": math.sin, "cos": math.cos, "tan": math.tan}
+            if name not in functions:
+                raise ValueError("Unknown function: " + name)
+            if not self.consume("("):
+                raise ValueError("Expected an opening parenthesis.")
+            self.depth += 1
+            if self.depth > 24:
+                raise ValueError("Expression is nested too deeply.")
+            try:
+                value = self.expression()
+                if not self.consume(")"):
+                    raise ValueError("Missing closing parenthesis.")
+                return functions[name](value)
+            finally:
+                self.depth -= 1
+        dot = False
+        while self.pos < len(self.text):
+            char = self.text[self.pos]
+            if "0" <= char <= "9":
+                self.pos += 1
+            elif char == "." and not dot:
+                dot = True
+                self.pos += 1
+            else:
+                break
+        if self.pos == start:
+            raise ValueError("Expected a number.")
+        try:
+            return float(self.text[start:self.pos])
+        except ValueError:
+            raise ValueError("Enter a valid number.")
 
     def parse(self):
-        result = self.expression()
-        if self.pos != len(self.text):
+        value = self.expression()
+        if self.peek():
             raise ValueError("Unexpected character: " + self.text[self.pos])
-        return result
+        return value
 
 
 def calculate(expression):
-    if not isinstance(expression, str) or not expression.strip():
-        raise ValueError("Enter a mathematical expression.")
-    if len(expression) > 256:
-        raise ValueError("Expression is too long (maximum 256 characters).")
     return CalculatorParser(expression).parse()
+
+
 
 
 def load_settings():
@@ -449,6 +524,7 @@ def save_settings():
 
 
 def settings_command(argument=""):
+    load_settings()
     parts = argument.strip().split(maxsplit=1)
     if not parts:
         print("User:", SETTINGS.get("username") or "(not set)")
@@ -543,6 +619,7 @@ def screen_command(argument=""):
 
 
 def wallpaper_command(argument=""):
+    load_settings()
     value = argument.strip().strip('"').strip("'")
     if not value:
         print("Current wallpaper:", SETTINGS.get("wallpaper") or "CalculanatorOS default")
@@ -1311,7 +1388,7 @@ def download_file():
     os.makedirs(DOWNLOAD_DIR, exist_ok=True)
     temp_path = None
     try:
-        request = urllib.request.Request(url, headers={"User-Agent": "CalculanatorOS/0.6"})
+        request = urllib.request.Request(url, headers={"User-Agent": "CalculanatorOS/" + VERSION})
         with urllib.request.urlopen(request, timeout=15) as response:
             final_url = urllib.parse.urlparse(response.geturl())
             if final_url.scheme.lower() != "https":
@@ -2652,185 +2729,190 @@ def main():
         except (EOFError, KeyboardInterrupt):
             print("\nGoodbye!")
             break
-        if not raw:
-            continue
-        typed_command = raw
-        COMMAND_HISTORY.append(sanitize_history_entry(typed_command))
-        del COMMAND_HISTORY[:-100]
-        alias_parts = typed_command.split(maxsplit=1)
-        alias_name = alias_parts[0].lower()
-        if alias_name in SETTINGS.get("aliases", {}) and alias_name.upper() not in RESERVED_ALIAS_NAMES:
-            target = SETTINGS["aliases"][alias_name]
-            target_name = target.split(maxsplit=1)[0].lower()
-            if target_name in SETTINGS["aliases"]:
-                print("Shortcut chains are disabled. Edit this shortcut with ALIAS.")
+        try:
+            if not raw:
                 continue
-            raw = target + (" " + alias_parts[1] if len(alias_parts) > 1 else "")
-        cmd = raw.upper()
-        if cmd in ("EXIT", "QUIT"):
-            print("Goodbye!")
-            break
-        elif cmd in ("SHUTDOWN", "POWER OFF"):
-            shutdown_command("SHUTDOWN")
-        elif cmd in ("REBOOT", "RESTART"):
-            shutdown_command("REBOOT")
-        elif cmd == "SUDO" or cmd.startswith("SUDO "):
-            calc_sudo_command(raw[4:].strip())
-        elif cmd == "CALC SUDO" or cmd.startswith("CALC SUDO "):
-            calc_sudo_command(raw[9:].strip())
-        elif cmd == "HELP":
-            print(HELP_COMMANDS)
-        elif cmd == "HELP_BOOK":
-            print("=== CALCULANATOROS HELP BOOK ===")
-            for number, entry in enumerate(HELP_BOOK, 1):
-                print(f"{number:02d} | {entry}")
-        elif cmd in ("APPS", "MENU"):
-            apps_menu()
-        elif cmd == "ALIAS" or cmd.startswith("ALIAS "):
-            alias_command(raw[5:] if len(raw) > 5 else "")
-        elif cmd == "HISTORY" or cmd.startswith("HISTORY "):
-            history_command(raw[7:] if len(raw) > 7 else "")
-        elif cmd.startswith("APP "):
-            launch_app(raw[4:])
-        elif cmd == "APP":
-            print("Usage: APP <name>")
-        elif cmd == "EDITOS":
-            edit_os_app()
-        elif cmd == "DESKTOP":
-            open_desktop()
-        elif cmd == "TERMINAL":
-            terminal_window()
-        elif cmd == "SCREEN" or cmd.startswith("SCREEN "):
-            screen_command(raw[6:] if len(raw) > 6 else "")
-        elif cmd == "WALLPAPER" or cmd.startswith("WALLPAPER "):
-            wallpaper_command(raw[9:] if len(raw) > 9 else "")
-        elif cmd in ("LINUX", "LINUX HELP", "DEBIAN"):
-            print("Read-only commands: WHOAMI, PWD, LS [path], UNAME, DF, FREE, PS, IP, UPTIME.")
-            print("For system packages use APT INSTALL <package>; privileged actions use CALC SUDO.")
-        elif cmd in ("WHOAMI", "PWD", "LS", "UNAME", "DF", "FREE", "PS", "IP", "NETINFO") or any(
-                cmd.startswith(name + " ") for name in ("LS",)):
-            parts = raw.split(maxsplit=1)
-            debian_command(parts[0], parts[1] if len(parts) > 1 else "")
-        elif cmd == "APT" or cmd.startswith("APT "):
-            calc_sudo_command(raw)
-        elif cmd == "SETTINGS":
-            settings_command()
-        elif cmd.startswith("SETTINGS "):
-            settings_command(raw[9:])
-        elif cmd == "UPDATE" or cmd.startswith("UPDATE "):
-            update_command(raw[7:] if len(raw) > 6 else "")
-        elif cmd == "COLOR":
-            color_command()
-        elif cmd.startswith("COLOR "):
-            color_command(raw[6:])
-        elif cmd == "HARDWARE":
-            print("Mode: PC SIMULATION. No GPIO or sensor hardware is accessed by this desktop build.")
-            print("WIFI and Bluetooth commands can use PC adapters through the host operating system when supported.")
-            print("On Pico 2 W, the separate MicroPython firmware uses its real onboard LED and RP2350 chip-temperature sensor.")
-        elif cmd == "INFO":
-            print("CalculanatorOS is an experimental desktop test shell and Pico 2 W MicroPython firmware project.")
-        elif cmd == "MORE INFO":
-            print("Desktop testing and Pico firmware are separate builds.")
-            print("Build:", BUILD)
-        elif cmd == "ABOUT":
-            print("Created in Calculanator Labs")
-        elif cmd == "CREATOR":
-            print("Created by a young developer from Czechia.")
-        elif cmd in ("VER", "VERSION"):
-            print("CalculanatorOS", VERSION)
-        elif cmd == "DATE":
-            print(datetime.datetime.now())
-        elif cmd == "UPTIME":
-            if os.name == "nt":
-                print("CalculanatorOS session uptime:", round(time.monotonic() - session_started, 1), "seconds")
-            else:
-                debian_command("UPTIME")
-        elif cmd in ("SYSINFO", "SYSTEM INFO", "DASHBOARD"):
-            system_dashboard_app()
-        elif cmd == "MEMORY":
-            print("Host memory:", host_system_snapshot()["memory"])
-        elif cmd in ("PROCESSES", "PROCESS"):
-            process_monitor_app()
-        elif cmd in ("BATTERY", "POWER STATUS"):
-            print("Host battery:", host_system_snapshot()["battery"])
-        elif cmd == "NETWORK" or cmd.startswith("NETWORK "):
-            action = raw[7:].strip().upper() if len(raw) > 7 else "HOST"
-            if action in ("", "HOST", "STATUS", "INTERFACES"):
-                print(host_network_snapshot())
-            elif action in ("WIFI", "WIFI STATUS"):
-                print(host_wifi_snapshot())
-            elif action in ("SCAN", "WIFI SCAN"):
-                print(host_wifi_scan())
-            else:
-                print("Usage: NETWORK [HOST|WIFI|SCAN]")
-        elif cmd == "CALENDAR" or cmd.startswith("CALENDAR "):
-            calendar_app(raw[8:].strip() if len(raw) > 8 else "")
-        elif cmd == "CLEAR":
-            os.system("cls" if os.name == "nt" else "clear")
-        elif cmd == "CALC":
-            calculator_mode()
-        elif cmd.startswith("CALC "):
-            calculator_mode(raw[5:].strip())
-        elif cmd in ("INSTRUMENTS", "INSTRUMENT_PANEL"):
-            instruments()
-        elif cmd.startswith("LED"):
-            instrument_command(cmd)
-        elif cmd in ("WIFI", "SCAN", "CONNECT", "DISCONNECT", "NETINFO WIFI") or cmd.startswith("WIFI "):
-            wifi_command(raw)
-        elif cmd in ("BLUETOOTH", "BT", "BT STATUS", "BT SCAN", "BLUETOOTH SCAN"):
-            bluetooth_command(cmd)
-        elif cmd in ("BT DEVICES", "BLUETOOTH DEVICES"):
-            bluetooth_command(cmd)
-        elif cmd == "PKG" or cmd.startswith("PKG "):
-            package_command(raw)
-        elif cmd == "PING":
-            host = input("Host or IP address: ").strip()
-            if host and re.fullmatch(r"[A-Za-z0-9_.:-]{1,253}", host):
+            typed_command = raw
+            COMMAND_HISTORY.append(sanitize_history_entry(typed_command))
+            del COMMAND_HISTORY[:-100]
+            alias_parts = typed_command.split(maxsplit=1)
+            alias_name = alias_parts[0].lower()
+            if alias_name in SETTINGS.get("aliases", {}) and alias_name.upper() not in RESERVED_ALIAS_NAMES:
+                target = SETTINGS["aliases"][alias_name]
+                target_name = target.split(maxsplit=1)[0].lower()
+                if target_name in SETTINGS["aliases"]:
+                    print("Shortcut chains are disabled. Edit this shortcut with ALIAS.")
+                    continue
+                raw = target + (" " + alias_parts[1] if len(alias_parts) > 1 else "")
+            cmd = raw.upper()
+            if cmd in ("EXIT", "QUIT"):
+                print("Goodbye!")
+                break
+            elif cmd in ("SHUTDOWN", "POWER OFF"):
+                shutdown_command("SHUTDOWN")
+            elif cmd in ("REBOOT", "RESTART"):
+                shutdown_command("REBOOT")
+            elif cmd == "SUDO" or cmd.startswith("SUDO "):
+                calc_sudo_command(raw[4:].strip())
+            elif cmd == "CALC SUDO" or cmd.startswith("CALC SUDO "):
+                calc_sudo_command(raw[9:].strip())
+            elif cmd == "HELP":
+                print(HELP_COMMANDS)
+            elif cmd == "HELP_BOOK":
+                print("=== CALCULANATOROS HELP BOOK ===")
+                for number, entry in enumerate(HELP_BOOK, 1):
+                    print(f"{number:02d} | {entry}")
+            elif cmd in ("APPS", "MENU"):
+                apps_menu()
+            elif cmd == "ALIAS" or cmd.startswith("ALIAS "):
+                alias_command(raw[5:] if len(raw) > 5 else "")
+            elif cmd == "HISTORY" or cmd.startswith("HISTORY "):
+                history_command(raw[7:] if len(raw) > 7 else "")
+            elif cmd.startswith("APP "):
+                launch_app(raw[4:])
+            elif cmd == "APP":
+                print("Usage: APP <name>")
+            elif cmd == "EDITOS":
+                edit_os_app()
+            elif cmd == "DESKTOP":
+                open_desktop()
+            elif cmd == "TERMINAL":
+                terminal_window()
+            elif cmd == "SCREEN" or cmd.startswith("SCREEN "):
+                screen_command(raw[6:] if len(raw) > 6 else "")
+            elif cmd == "WALLPAPER" or cmd.startswith("WALLPAPER "):
+                wallpaper_command(raw[9:] if len(raw) > 9 else "")
+            elif cmd in ("LINUX", "LINUX HELP", "DEBIAN"):
+                print("Read-only commands: WHOAMI, PWD, LS [path], UNAME, DF, FREE, PS, IP, UPTIME.")
+                print("For system packages use APT INSTALL <package>; privileged actions use CALC SUDO.")
+            elif cmd in ("WHOAMI", "PWD", "LS", "UNAME", "DF", "FREE", "PS", "IP", "NETINFO") or any(
+                    cmd.startswith(name + " ") for name in ("LS",)):
+                parts = raw.split(maxsplit=1)
+                debian_command(parts[0], parts[1] if len(parts) > 1 else "")
+            elif cmd == "APT" or cmd.startswith("APT "):
+                calc_sudo_command(raw)
+            elif cmd == "SETTINGS":
+                settings_command()
+            elif cmd.startswith("SETTINGS "):
+                settings_command(raw[9:])
+            elif cmd == "UPDATE" or cmd.startswith("UPDATE "):
+                update_command(raw[7:] if len(raw) > 6 else "")
+            elif cmd == "COLOR":
+                color_command()
+            elif cmd.startswith("COLOR "):
+                color_command(raw[6:])
+            elif cmd == "HARDWARE":
+                print("Mode: PC SIMULATION. No GPIO or sensor hardware is accessed by this desktop build.")
+                print("WIFI and Bluetooth commands can use PC adapters through the host operating system when supported.")
+                print("On Pico 2 W, the separate MicroPython firmware uses its real onboard LED and RP2350 chip-temperature sensor.")
+            elif cmd == "INFO":
+                print("CalculanatorOS is an experimental desktop test shell and Pico 2 W MicroPython firmware project.")
+            elif cmd == "MORE INFO":
+                print("Desktop testing and Pico firmware are separate builds.")
+                print("Build:", BUILD)
+            elif cmd == "ABOUT":
+                print("Created in Calculanator Labs")
+            elif cmd == "CREATOR":
+                print("Created by a young developer from Czechia.")
+            elif cmd in ("VER", "VERSION"):
+                print("CalculanatorOS", VERSION)
+            elif cmd == "DATE":
+                print(datetime.datetime.now())
+            elif cmd == "UPTIME":
+                if os.name == "nt":
+                    print("CalculanatorOS session uptime:", round(time.monotonic() - session_started, 1), "seconds")
+                else:
+                    debian_command("UPTIME")
+            elif cmd in ("SYSINFO", "SYSTEM INFO", "DASHBOARD"):
+                system_dashboard_app()
+            elif cmd == "MEMORY":
+                print("Host memory:", host_system_snapshot()["memory"])
+            elif cmd in ("PROCESSES", "PROCESS"):
+                process_monitor_app()
+            elif cmd in ("BATTERY", "POWER STATUS"):
+                print("Host battery:", host_system_snapshot()["battery"])
+            elif cmd == "NETWORK" or cmd.startswith("NETWORK "):
+                action = raw[7:].strip().upper() if len(raw) > 7 else "HOST"
+                if action in ("", "HOST", "STATUS", "INTERFACES"):
+                    print(host_network_snapshot())
+                elif action in ("WIFI", "WIFI STATUS"):
+                    print(host_wifi_snapshot())
+                elif action in ("SCAN", "WIFI SCAN"):
+                    print(host_wifi_scan())
+                else:
+                    print("Usage: NETWORK [HOST|WIFI|SCAN]")
+            elif cmd == "CALENDAR" or cmd.startswith("CALENDAR "):
+                calendar_app(raw[8:].strip() if len(raw) > 8 else "")
+            elif cmd == "CLEAR":
+                os.system("cls" if os.name == "nt" else "clear")
+            elif cmd == "CALC":
+                calculator_mode()
+            elif cmd.startswith("CALC "):
+                calculator_mode(raw[5:].strip())
+            elif cmd in ("INSTRUMENTS", "INSTRUMENT_PANEL"):
+                instruments()
+            elif cmd.startswith("LED"):
+                instrument_command(cmd)
+            elif cmd in ("WIFI", "SCAN", "CONNECT", "DISCONNECT", "NETINFO WIFI") or cmd.startswith("WIFI "):
+                wifi_command(raw)
+            elif cmd in ("BLUETOOTH", "BT", "BT STATUS", "BT SCAN", "BLUETOOTH SCAN"):
+                bluetooth_command(cmd)
+            elif cmd in ("BT DEVICES", "BLUETOOTH DEVICES"):
+                bluetooth_command(cmd)
+            elif cmd == "PKG" or cmd.startswith("PKG "):
+                package_command(raw)
+            elif cmd == "PING":
+                host = input("Host or IP address: ").strip()
+                if host and re.fullmatch(r"[A-Za-z0-9_.:-]{1,253}", host):
+                    try:
+                        ping_args = ["ping", "-n", "1", host] if os.name == "nt" else ["ping", "-c", "1", host]
+                        result = subprocess.run(ping_args, check=False, timeout=10)
+                        if result.returncode:
+                            print("Ping failed with exit code:", result.returncode)
+                    except (OSError, subprocess.TimeoutExpired) as error:
+                        print("Ping failed:", type(error).__name__)
+                else:
+                    print("Enter a valid host name or IP address.")
+            elif cmd == "NOTE" or cmd.startswith("NOTE "):
+                note = raw[4:].strip() if len(raw) > 4 else input("Note: ")
+                if note:
+                    try:
+                        append_note(note)
+                        print("Saved to", NOTES_FILE)
+                    except OSError as error:
+                        print("Could not save note:", error)
+            elif cmd == "READ.NOTES":
                 try:
-                    ping_args = ["ping", "-n", "1", host] if os.name == "nt" else ["ping", "-c", "1", host]
-                    result = subprocess.run(ping_args, check=False, timeout=10)
-                    if result.returncode:
-                        print("Ping failed with exit code:", result.returncode)
-                except (OSError, subprocess.TimeoutExpired) as error:
-                    print("Ping failed:", type(error).__name__)
-            else:
-                print("Enter a valid host name or IP address.")
-        elif cmd == "NOTE" or cmd.startswith("NOTE "):
-            note = raw[4:].strip() if len(raw) > 4 else input("Note: ")
-            if note:
-                try:
-                    append_note(note)
-                    print("Saved to", NOTES_FILE)
+                    with open(NOTES_FILE, "r", encoding="utf-8") as file:
+                        notes = file.read()
+                    print(notes or "There are no notes yet.")
+                except FileNotFoundError:
+                    print("There are no notes yet.")
                 except OSError as error:
-                    print("Could not save note:", error)
-        elif cmd == "READ.NOTES":
-            try:
-                with open(NOTES_FILE, "r", encoding="utf-8") as file:
-                    notes = file.read()
-                print(notes or "There are no notes yet.")
-            except FileNotFoundError:
-                print("There are no notes yet.")
-            except OSError as error:
-                print("Could not read notes:", error)
-        elif cmd == "MATRIX":
-            matrix_mode_app()
-        elif cmd == "TREE":
-            file_tree()
-        elif cmd == "FILE" or cmd.startswith("FILE "):
-            file_command(raw[5:].strip() if len(raw) > 4 else "")
-        elif cmd in ("DOWNLOAD", "CAL.APT INSTALL"):
-            download_file()
-        elif cmd == "START" or cmd.startswith("START "):
-            start_url(raw[5:] if len(raw) > 5 else "")
-        elif cmd == "SECURITY":
-            print("Local sign-in uses salted PBKDF2-HMAC-SHA256 password hashes.")
-            print("Downloads require HTTPS, are limited to 10 MB, and are never executed automatically.")
-            print("Notes and downloads are stored in the CalculanatorOS_Files folder. Do not store secrets in notes.")
-            print("This app password does not protect your Windows account or files.")
-        elif cmd == "PASSWD":
-            change_password()
-        else:
-            print("Unknown command. Type HELP.")
+                    print("Could not read notes:", error)
+            elif cmd == "MATRIX":
+                matrix_mode_app()
+            elif cmd == "TREE":
+                file_tree()
+            elif cmd == "FILE" or cmd.startswith("FILE "):
+                file_command(raw[5:].strip() if len(raw) > 4 else "")
+            elif cmd in ("DOWNLOAD", "CAL.APT INSTALL"):
+                download_file()
+            elif cmd == "START" or cmd.startswith("START "):
+                start_url(raw[5:] if len(raw) > 5 else "")
+            elif cmd == "SECURITY":
+                print("Local sign-in uses salted PBKDF2-HMAC-SHA256 password hashes.")
+                print("Downloads require HTTPS, are limited to 10 MB, and are never executed automatically.")
+                print("Notes and downloads are stored in the CalculanatorOS_Files folder. Do not store secrets in notes.")
+                print("This app password does not protect your Windows account or files.")
+            elif cmd == "PASSWD":
+                change_password()
+            else:
+                print("Unknown command. Type HELP.")
+        except KeyboardInterrupt:
+            print("\nCommand interrupted.")
+        except Exception as error:
+            print("Command failed:", error)
     reset_console_colors()
 
 

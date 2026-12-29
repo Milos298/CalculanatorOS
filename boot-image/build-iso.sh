@@ -87,7 +87,7 @@ lb config \
     --mirror-binary "https://deb.debian.org/debian/" \
     --iso-application "CalculanatorOS Live" \
     --iso-volume "CALCULANATOROS" \
-    --bootappend-live "boot=live components username=calculanator hostname=calculanatoros locales=en_US.UTF-8 keyboard-layouts=us"
+    --bootappend-live "boot=live components username=calculanator hostname=calculanatoros locales=en_US.UTF-8 keyboard-layouts=cz"
 
 mkdir -p config/bootloaders
 cp "${PACKAGE_DIR}/boot-image/splash.svg" config/bootloaders/splash.svg

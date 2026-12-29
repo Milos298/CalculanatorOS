@@ -16,11 +16,19 @@ permissions:
   contents: read
 
 jobs:
+  calculator-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test calculator
+        run: python3 -m unittest discover -s tests -p "test_calculator*.py"
+
   build-iso:
+    needs: calculator-tests
     runs-on: ubuntu-24.04
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Build bootable ISO in Debian Trixie
         run: |
@@ -36,7 +44,7 @@ jobs:
             '
 
       - name: Publish ISO as a workflow artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: CalculanatorOS-live-amd64
           path: |

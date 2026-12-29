@@ -1,5 +1,5 @@
 """CalculanatorOS settings for Raspberry Pi Pico 2 W."""
 NAME = "CalculanatorOS"
-VERSION = "0.7.1 BETA"
+VERSION = "0.8.0 BETA"
 BUILD = "2026-11-28"
 NOTES_FILE = "notes.txt"

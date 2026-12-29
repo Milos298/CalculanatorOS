@@ -9,9 +9,6 @@ on:
       - 'CalculanatorOS_Desktop.py'
       - 'host_services.py'
       - 'workspace_files.py'
-      - 'calculator.py'
-      - 'instrument_panel.py'
-      - 'matrix_mode.py'
       - 'tools/**'
       - 'Pico-Modular/**'
       - 'Pico-SingleFile/**'
@@ -23,9 +20,6 @@ on:
       - 'CalculanatorOS_Desktop.py'
       - 'host_services.py'
       - 'workspace_files.py'
-      - 'calculator.py'
-      - 'instrument_panel.py'
-      - 'matrix_mode.py'
       - 'tools/**'
       - 'Pico-Modular/**'
       - 'Pico-SingleFile/**'
@@ -45,7 +39,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -55,7 +49,7 @@ jobs:
       - name: Compile PC and Pico source
         run: >-
           python -m py_compile CalculanatorOS.py CalculanatorOS_Desktop.py
-          calculator.py instrument_panel.py matrix_mode.py host_services.py
+          calc_math.py host_services.py
           workspace_files.py tools/package_release.py Pico-Modular/account.py
           Pico-Modular/calculator.py Pico-Modular/commands.py
           Pico-Modular/config.py Pico-Modular/devices.py Pico-Modular/main.py

@@ -286,6 +286,10 @@ def package_command(arg):
     elif action == "LIST":
         try:
             names = [name for name in os.listdir() if name.endswith((".py", ".mpy"))]
+            try:
+                names.extend("lib/" + name for name in os.listdir("/lib") if name.endswith((".py", ".mpy")))
+            except OSError:
+                pass
             print("Python files:", ", ".join(names) if names else "none")
         except Exception as error:
             print("Could not list files:", error)
